@@ -47,7 +47,7 @@
   base-uri 'self';
   object-src 'none';
   form-action 'self';
-  script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://maps.googleapis.com https://maps.gstatic.com;
+  script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://maps.googleapis.com https://maps.gstatic.com https://telegram.org;
   style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com;
   font-src 'self' data: https://fonts.gstatic.com;
   img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.cartocdn.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.supabase.co;
@@ -192,6 +192,8 @@ textarea.input{resize:none;min-height:60px}
 }
 .pinbox input:focus{border-color:var(--azul);background:#fff;box-shadow:0 0 0 4px rgba(10,90,255,.12)}
 .sep{display:flex;align-items:center;gap:12px;color:var(--dim);font-size:12.5px;margin:12px 0}
+/* Google no deja iniciar sesión dentro del WebView de Telegram */
+.en-telegram #btn-google,.en-telegram #btn-google + .sep{display:none!important}
 .sep::before,.sep::after{content:"";height:1px;background:var(--line);flex:1}
 .aviso{background:var(--azul-suave);border:1px solid var(--azul-borde);border-radius:14px;padding:12px 14px;font-size:13px;color:var(--azul-2)}
 
@@ -1105,6 +1107,37 @@ function pedirAvisos() {
    muestra la notificación del sistema con sonido aunque la app esté en
    segundo plano (el WebView no tiene la API Notification). */
 const enApp = () => !!(window.RutaNativo && window.RutaNativo.postMessage);
+/* Mini App de Telegram (@LlevuBot): Telegram abre la página con
+   #tgWebAppData=… en la dirección. Se recuerda en la pestaña porque la app
+   puede cambiar el hash después. */
+const enTelegram = (() => {
+  let si = /tgWebApp/.test(location.hash);
+  try { if (si) sessionStorage.setItem('llevu:tg', '1'); else si = sessionStorage.getItem('llevu:tg') === '1'; } catch (e) {}
+  return () => si && !enApp();
+})();
+function prepararTelegram() {
+  if (!enTelegram()) return;
+  document.documentElement.classList.add('en-telegram');
+  const sc = document.createElement('script');
+  sc.src = 'https://telegram.org/js/telegram-web-app.js?57';
+  sc.onload = () => {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (!tg) return;
+    try { tg.ready(); tg.expand(); } catch (e) {}
+    /* Sin esto, arrastrar el mapa hacia abajo cierra la Mini App */
+    try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) {}
+  };
+  document.head.appendChild(sc);
+  /* WhatsApp, Waze y Google Maps se abren fuera de Telegram */
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href^="http"]');
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (!a || !tg || !tg.openLink || a.host === location.host) return;
+    e.preventDefault();
+    tg.openLink(a.href);
+  });
+}
+prepararTelegram();
 function nativo(msg) {
   try { if (enApp()) window.RutaNativo.postMessage(JSON.stringify(msg)); } catch (e) {}
 }
