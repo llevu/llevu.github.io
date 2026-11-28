@@ -2760,7 +2760,7 @@ function pintarEstadoCfg() {
 
 /* Cambia la versión cuando cambie el texto: a quien aceptó una versión
    anterior se le vuelve a pedir que acepte. */
-const TERMINOS_VERSION = '2026-10-a';
+const TERMINOS_VERSION = '2026-11-a';
 const CORREO_SOPORTE = 'abulingo.help@gmail.com';
 /* Dirección pública de la web y descarga del APK más nuevo. Cada release
    lleva un archivo Llevu.apk, así que este enlace no cambia nunca. */
@@ -2779,16 +2779,16 @@ const TEXTO_TERMINOS = `
 
   <h4>2. Requisitos y cuenta</h4>
   <ul>
-    <li>Debes ser mayor de 18 años y dar datos reales: nombre, número de cédula, celular y correo.</li>
-    <li>Para usar Llevu debes registrar una foto de tu rostro. Un administrador revisa tus datos y activa tu cuenta; hasta entonces queda <b>en revisión</b> y no podrás pedir ni realizar servicios.</li>
-    <li>Cada día, antes de usar la app, debes verificar tu identidad con la cámara (una foto sonriendo que se compara con la de tu registro).</li>
+    <li>Debes ser mayor de 18 años y dar datos reales: nombre, número de cédula, celular y correo. Si creas tu cuenta desde Telegram, tu número de celular es el que Telegram confirma al compartirlo.</li>
+    <li>Para usar Llevu debes registrar una foto de tu rostro una vez, al crear tu cuenta. Un administrador revisa tus datos y activa tu cuenta; hasta entonces queda <b>en revisión</b> y no podrás pedir ni realizar servicios.</li>
+    <li><b>Conductores:</b> cada día, antes de empezar a trabajar, deben verificar su identidad con la cámara (una foto sonriendo que se compara con la de su registro). Llevu puede pedirle una nueva verificación a cualquier usuario si detecta un riesgo de suplantación.</li>
     <li>Los conductores además deben ser habilitados manualmente por un administrador, con su vehículo (carro, moto, camioneta o camión) aprobado. Con moto solo se hacen envíos y con camioneta o camión, trasteos. Cada conductor es responsable de contar con licencia del tipo que corresponda, matrícula, SOAT/seguros y demás permisos que exija la ley y la autoridad de tránsito competente.</li>
     <li>Tu PIN es personal. Eres responsable de lo que se haga con tu cuenta.</li>
   </ul>
 
   <h4>2.1 Comunicación contigo</h4>
   <ul>
-    <li>Al crear tu cuenta <b>autorizas a Llevu a comunicarse contigo por correo electrónico y por WhatsApp</b>, al correo y al celular que registraste, para informarte sobre tu cuenta (activación, verificación, habilitación, suspensión), tus servicios, cambios en estas condiciones u otros asuntos relacionados con Llevu.</li>
+    <li>Al crear tu cuenta <b>autorizas a Llevu a comunicarse contigo por correo electrónico, por WhatsApp y por Telegram</b>, al correo y al celular que registraste o a tu cuenta de Telegram, para informarte sobre tu cuenta (activación, verificación, habilitación, suspensión), tus servicios, cambios en estas condiciones u otros asuntos relacionados con Llevu.</li>
     <li>Llevu nunca te pedirá tu PIN, contraseñas ni datos de tarjetas por correo ni por WhatsApp.</li>
     <li>Si prefieres no recibir mensajes que no sean indispensables para tu cuenta, escríbenos a <a href="mailto:${CORREO_SOPORTE}" style="color:var(--azul)">${CORREO_SOPORTE}</a>.</li>
   </ul>
@@ -2826,7 +2826,7 @@ const TEXTO_TERMINOS = `
   <h4>7. Protección de datos personales</h4>
   <ul>
     <li>Tratamos tus datos conforme a la <b>Ley Orgánica de Protección de Datos Personales (LOPDP)</b> del Ecuador. Responsable del tratamiento: César Santana, ${CORREO_SOPORTE}.</li>
-    <li>Datos que tratamos: identificación y contacto, fotos de tu rostro, un patrón numérico de tu rostro, ubicación (también con la app en segundo plano mientras tengas la sesión abierta: los conductores en línea para recibir solicitudes cercanas y los pasajeros para el seguimiento de sus servicios), historial de servicios, mensajes y calificaciones.</li>
+    <li>Datos que tratamos: identificación y contacto (y, si usas Llevu desde Telegram, tu identificador, nombre y usuario de Telegram), fotos de tu rostro, un patrón numérico de tu rostro, ubicación (también con la app en segundo plano mientras tengas la sesión abierta: los conductores en línea para recibir solicitudes cercanas y los pasajeros para el seguimiento de sus servicios), historial de servicios, mensajes y calificaciones.</li>
     <li>Los datos biométricos (rostro) son <b>datos sensibles</b>: al aceptar das tu <b>consentimiento expreso</b> para usarlos solo para verificar tu identidad y prevenir suplantaciones y fraudes. Se guardan en almacenamiento privado al que solo accede la administración.</li>
     <li>Tu ubicación se comparte con la otra parte solo mientras hay un servicio en curso: el pasajero ve al conductor en viajes y envíos; el conductor ve al pasajero solo en viajes.</li>
     <li>Conservamos los datos mientras tengas una cuenta y el tiempo que exija la ley o la atención de reclamos. No vendemos tus datos.</li>
@@ -6960,7 +6960,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.1', build: 11 };
+const VERSION_APP = { nombre: '1.6.2', build: 12 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
