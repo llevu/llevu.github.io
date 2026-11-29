@@ -3195,7 +3195,7 @@ async function ingresar() {
     const ip = await pinAcceso({ accion: 'entrar', correo, pin });
     if (ip.estado === 'no') {
       limpiarPin('login');
-      if (ip.bloqueado) return avisoBloqueo(ip.espera);
+      if (ip.bloqueado) return avisoBloqueo(ip.espera, ip.por_conexion);
       if (ip.fallos >= 3) return avisoIntentos(ip.restantes);
       anotarFalloLogin();
       return toast('Correo o PIN incorrectos', 'bad');
@@ -3238,9 +3238,11 @@ function avisoIntentos(restantes) {
   $('#ai-x').onclick = cerrarModal;
   $('#ai-olv').onclick = () => { cerrarModal(); olvidePin(); };
 }
-function avisoBloqueo(seg) {
-  modal(`<div class="grip"></div><h2>Cuenta bloqueada temporalmente</h2>
-    <p class="dim" style="margin:8px 0 14px">Hubo demasiados intentos con un PIN equivocado. Por tu seguridad, esta cuenta no puede ingresar durante <b>${textoEspera(seg)}</b>.</p>
+function avisoBloqueo(seg, porConexion) {
+  modal(`<div class="grip"></div><h2>${porConexion ? 'Demasiados intentos desde esta conexión' : 'Cuenta bloqueada temporalmente'}</h2>
+    <p class="dim" style="margin:8px 0 14px">${porConexion
+      ? `Desde esta red hubo muchos PIN equivocados. Por seguridad, espera <b>${textoEspera(seg)}</b> o prueba con otra conexión (datos móviles o Wi-Fi).`
+      : `Hubo demasiados intentos con un PIN equivocado. Por tu seguridad, esta cuenta no puede ingresar durante <b>${textoEspera(seg)}</b>.`}</p>
     <p class="fine">Si no fuiste tú, cambia tu PIN con <b>Olvidé mi PIN</b> o escríbenos a soporte.</p>
     <button class="btn primary full" id="ab-olv" style="margin-top:14px">Olvidé mi PIN</button>
     <button class="btn ghost full" id="ab-x">Entendido</button>`);
