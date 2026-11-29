@@ -5,7 +5,7 @@
 <meta http-equiv="content-type" content="text/html; charset=utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Llevu · Carreras, taxi, envíos y trasteos en Quito</title>
-<meta name="description" content="Llevu es la app para pedir carreras y viajes en Quito, mandar paquetes y hacer trasteos en camioneta o camión. Tú propones el precio y pagas en efectivo al conductor.">
+<meta name="description" content="Llevu es la app para pedir carreras y viajes en Quito, mandar paquetes y hacer trasteos en camioneta o camión. Tú propones el precio y pagas al conductor en efectivo o por transferencia.">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="https://llevu.github.io/">
 <meta name="geo.region" content="EC-P">
@@ -15,7 +15,7 @@
 <meta property="og:site_name" content="Llevu">
 <meta property="og:locale" content="es_EC">
 <meta property="og:title" content="Llevu · carreras, envíos y trasteos en Quito">
-<meta property="og:description" content="Pide una carrera, manda un paquete o haz tu trasteo. Tú pones el precio y pagas en efectivo al conductor.">
+<meta property="og:description" content="Pide una carrera, manda un paquete o haz tu trasteo. Tú pones el precio y pagas al conductor en efectivo o por transferencia.">
 <meta property="og:url" content="https://llevu.github.io/">
 <meta property="og:image" content="https://llevu.github.io/og.png">
 <meta property="og:image:width" content="1200">
@@ -25,7 +25,7 @@
 {"@context":"https://schema.org","@graph":[
  {"@type":"Organization","@id":"https://llevu.github.io/#org","name":"Llevu","url":"https://llevu.github.io/","logo":"https://llevu.github.io/icon-512.png"},
  {"@type":"WebSite","name":"Llevu","alternateName":["Llevu Quito","Llevu app"],"url":"https://llevu.github.io/","inLanguage":"es-EC","publisher":{"@id":"https://llevu.github.io/#org"}},
- {"@type":"MobileApplication","name":"Llevu","operatingSystem":"Android","applicationCategory":"TravelApplication","inLanguage":"es-EC","downloadUrl":"https://github.com/llevu/llevu.github.io/releases/latest/download/Llevu.apk","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Carreras, envíos y trasteos en Quito. Propones el precio y pagas en efectivo.","publisher":{"@id":"https://llevu.github.io/#org"}}
+ {"@type":"MobileApplication","name":"Llevu","operatingSystem":"Android","applicationCategory":"TravelApplication","inLanguage":"es-EC","downloadUrl":"https://github.com/llevu/llevu.github.io/releases/latest/download/Llevu.apk","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Carreras, envíos y trasteos en Quito. Propones el precio y pagas en efectivo o por transferencia.","publisher":{"@id":"https://llevu.github.io/#org"}}
 ]}
 </script>
 <meta name="twitter:card" content="summary_large_image">
@@ -648,6 +648,29 @@ textarea.input{resize:none;min-height:60px}
 .sheet{max-height:62dvh;padding-top:var(--s3)}
 @media(max-height:680px){.sheet{max-height:66dvh}}
 
+/* ---------- pedido compacto (1.6.4) ----------
+   Menos alto el panel del pedido = más mapa a la vista: pestañas más
+   finas, saludo más chico, cada punto en dos líneas (rótulo y dirección)
+   sin el "Toca para cambiar", y "Agregar otro destino" dentro de la
+   tarjeta en vez de un botón aparte. */
+.form-pedido .segmented{margin-bottom:var(--s2);padding:3px}
+.form-pedido .segmented button{padding:6px}
+.form-pedido h2.saludo{font-size:16.5px;margin:0 0 var(--s2)}
+.form-pedido .chips{margin-bottom:6px}
+.form-pedido #p-seguir{margin-top:10px}
+.card.ruta-pedido{padding:0 12px;display:flex;align-items:center;gap:8px}
+.locbtn{padding:7px 0}
+.locbtn .rot{font-size:10.5px;margin-bottom:1px}
+.locbtn .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.locbtn .t.vacio{color:var(--dim);font-weight:400}
+.loc-mas{display:block;width:100%;text-align:left;padding:8px 0 9px;color:var(--azul-2);font-size:13px;font-weight:600}
+.sel-punto{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;margin-top:var(--s2)}
+.sel-punto>.ic{color:var(--azul)}
+.sel-punto .grow{flex:1;min-width:0;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sel-punto .iconbtn{width:34px;height:34px;color:var(--azul-2)}
+.resumen-linea{display:flex;align-items:center;gap:8px;margin-top:var(--s2);padding:0 2px;font-size:13px;color:var(--muted)}
+.resumen-linea>.ic{color:var(--azul);flex:none}
+
 /* ---------- servicios en curso ---------- */
 .pedido{display:flex;gap:11px;align-items:center;width:100%;text-align:left;padding:11px 0;border-bottom:1px solid var(--line)}
 .pedido:last-child{border-bottom:0}
@@ -823,7 +846,7 @@ html[data-tema="oscuro"] .candado{background:#2A2214;border-color:#5A4521}
     <div class="hero">
       <div class="brand big"><i></i>Llevu</div>
       <h1>Viajes, envíos y trasteos<br>en tu ciudad</h1>
-      <p>Pide un carro, manda un paquete o mueve tus cosas. Precio claro desde el primer momento y pago en efectivo.</p>
+      <p>Pide un carro, manda un paquete o mueve tus cosas. Precio claro desde el primer momento y pago en efectivo o por transferencia.</p>
       <p class="fine" style="margin-top:8px"><a href="https://llevu.github.io/quito/" style="color:inherit">Carreras, envíos y trasteos en Quito: cómo funciona Llevu</a></p>
       <div class="hero-cards">
         <div class="hc" id="hc-1">Viajes</div>
@@ -1000,7 +1023,7 @@ const CFG = {
      https://llevu.github.io/* y __file_url__//* (la app), solo a Maps
      JavaScript API y con tope diario de cargas. Vacía o rechazada, el
      mapa sigue con las teselas de abajo. */
-  GMAPS_KEY: 'AIzaSyAw1nZeUs8En1U3vcBhHIq8BzmTThX-1pA',
+  GMAPS_KEY: 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4',
   SUPABASE_URL: 'https://budyjhsqdydmrimtriox.supabase.co',      // ej: https://xxxxxxxx.supabase.co
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ1ZHlqaHNxZHlkbXJpbXRyaW94Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2MTM2OTAsImV4cCI6MjEwNDE4OTY5MH0.LRKkQiTwexWBLYQZ1yYhU4y5fEApI2ZRzeMvi6xlcYs', // clave anon pública
 
@@ -1092,6 +1115,7 @@ const IC = {
   abajo:    c => svgi('<path d="m6 9 6 6 6-6"/>', c),
   descargar:c => svgi('<path d="M12 3.5v11.5M7 10.5l5 5 5-5M4.5 20h15"/>', c),
   regalo:   c => svgi('<rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5V20h14v-7.5M12 8v12M12 8c-1.5-3.5-5.5-3.5-5.5-1.2C6.5 8 9 8 12 8zm0 0c1.5-3.5 5.5-3.5 5.5-1.2C17.5 8 15 8 12 8z"/>', c),
+  marcador: c => svgi('<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>', c),
   estrella: c => svgi('<path d="m12 3.2 2.7 5.6 6 .9-4.3 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.3 9.7l6-.9z"/>', (c || '') + ' solido'),
   escudo:   c => svgi('<path d="M12 2.7 4.8 5.6v5.9c0 4.4 3 8.5 7.2 9.8 4.2-1.3 7.2-5.4 7.2-9.8V5.6z"/>', c),
   casa:     c => svgi('<path d="M3.5 11 12 3.6l8.5 7.4"/><path d="M5.6 12.6V20h12.8v-7.4"/><path d="M9.8 20v-5h4.4v5"/>', c),
@@ -2815,7 +2839,7 @@ const TEXTO_TERMINOS = `
   <h4>3. Precios y pago</h4>
   <ul>
     <li>Viajes: el pasajero propone el precio (mínimo $1.50 USD) y el conductor lo acepta o contraoferta. Envíos: tarifa fija calculada por distancia, tiempo, tamaño, vehículo (carro o moto) y urgencia. Trasteos: tarifa fija calculada por distancia, tiempo, vehículo (camioneta o camión) y número de ayudantes. Viajes, envíos y trasteos pueden tener hasta 4 destinos (3 en el camino y el destino final).</li>
-    <li>El pago es en efectivo, directo al conductor, al terminar el servicio. Llevu no cobra por adelantado ni solicita datos de tarjetas.</li>
+    <li>El pago es directo al conductor, en efectivo o por transferencia, al terminar el servicio. Llevu no cobra por adelantado, no recibe el dinero del servicio ni solicita datos de tarjetas.</li>
   </ul>
 
   <h4>4. Envíos: lo que se puede y no se puede mandar</h4>
@@ -3713,7 +3737,7 @@ const verificadoHoy = () => !!(S.perfil && S.perfil.verificado_en && diaQuito(S.
 /* Tarjeta que reemplaza al formulario mientras la cuenta no esté lista. */
 function tarjetaCandado() {
   if (!S.perfil || S.perfil.desdeCache) return '';
-  if (!rostroRegistrado()) return `
+  if (!rostroRegistrado()) return precargarRostro(), `
     <div class="candado">
       <h3>Registra tu rostro</h3>
       <p>Para pedir o realizar servicios necesitamos una foto de tu rostro. ${S.modo === 'conductor'
@@ -3727,7 +3751,7 @@ function tarjetaCandado() {
       <button class="btn full" data-candado="revisar">Ya me activaron, revisar</button>
     </div>`;
   /* Desde la v8 solo los conductores se verifican cada día (solicitud_nueva) */
-  if (S.modo === 'conductor' && !verificadoHoy()) return `
+  if (S.modo === 'conductor' && !verificadoHoy()) return precargarRostro(), `
     <div class="candado">
       <h3>Verifica tu identidad de hoy</h3>
       <p>Una vez al día te pedimos una foto sonriendo, que se compara con la de tu registro. Toma unos segundos.</p>
@@ -4093,23 +4117,27 @@ function pintarSelector(sh) {
   const cual = S.eligiendo;
   const esLugar = cual === 'lugar';
   const tit = TITULOS_SEL[cual] || TITULOS_SEL.destino;
+  /* Recogida y destino se explican solos (cruz en el mapa y buscador):
+     sin subtítulo, el panel es más bajo y se ve más mapa. */
+  const conAyuda = cual !== 'origen' && cual !== 'destino';
+  const hayLugares = !esLugar && sugerencias().length > 0;
   sh.innerHTML = `
     <div class="head"><button class="back" id="sel-x" aria-label="Cerrar">${IC.cerrar('sm')}</button>
-      <div class="grow"><h2>${tit[0]}</h2><div class="dim">${tit[1]}</div></div></div>
+      <div class="grow"><h2>${tit[0]}</h2>${conAyuda ? `<div class="dim">${tit[1]}</div>` : ''}</div></div>
     <div class="buscador">
       ${IC.buscar('sm')}
-      <input id="sel-q" placeholder="Nombre del lugar, calle o negocio" autocomplete="off" enterkeyhint="search">
+      <input id="sel-q" placeholder="Busca un lugar o mueve el mapa" autocomplete="off" enterkeyhint="search">
       <button id="sel-borrar" class="hidden" aria-label="Borrar lo escrito">${IC.cerrar('sm')}</button>
     </div>
     <div id="sel-res"></div>
-    ${esLugar ? '' : `<div class="chips" id="chips-sel" style="margin-top:10px"></div>`}
-    <div class="card plano" style="margin-top:10px"><div class="dim">Punto elegido</div>
-      <div id="sel-dir" style="margin-top:2px;font-weight:500">—</div></div>
-    <div class="row" style="margin-top:12px">
+    ${hayLugares ? `<div class="chips" id="chips-sel" style="margin-top:8px"></div>` : ''}
+    <div class="card plano sel-punto">${IC.pin('sm')}
+      <div class="grow" id="sel-dir">—</div>
+      ${esLugar ? '' : `<button class="iconbtn" id="sel-guardar" aria-label="Guardar este punto en mis lugares" title="Guardar en mis lugares">${IC.marcador('sm')}</button>`}</div>
+    <div class="row" style="margin-top:8px">
       <button class="btn primary" id="sel-ok">${esLugar ? 'Ponerle nombre' : 'Confirmar punto'}</button>
       <button class="btn" id="sel-yo">Mi ubicación</button>
-    </div>
-    ${esLugar ? '' : `<button class="btn suave full sm" id="sel-guardar" style="margin-top:8px">Guardar este punto en mis lugares</button>`}`;
+    </div>`;
 
   $('#sel-x').onclick = cerrarSelector;
   $('#sel-ok').onclick = () => {
@@ -4121,7 +4149,7 @@ function pintarSelector(sh) {
     fijarPunto(cual, S.pos, await direccionDe(S.pos));
   };
   if (!esLugar) {
-    chipsLugares('#chips-sel', l => {
+    if (hayLugares) chipsLugares('#chips-sel', l => {
       mapa.m.setView([l.lat, l.lng], 16);
       fijarPunto(cual, { lat: l.lat, lng: l.lng }, l.etiqueta);
     });
@@ -4459,7 +4487,7 @@ const FAQ = [
   ['¿En qué zonas funciona Llevu?',
    'Hoy en Quito y sus valles (Cumbayá, Tumbaco, Los Chillos, Calderón, Pomasqui). Puedes pedir hacia otras partes del país, pero puede que no haya conductores cerca.'],
   ['Quiero trabajar como conductor',
-   'Crea tu cuenta como conductor (o activa "Modo conductor" en tu Perfil), registra tu carro, moto, camioneta o camión y la foto de tu rostro. Un administrador revisa tus datos y te habilita. Tú decides cuándo te conectas y cobras en efectivo.'],
+   'Crea tu cuenta como conductor (o activa "Modo conductor" en tu Perfil), registra tu carro, moto, camioneta o camión y la foto de tu rostro. Un administrador revisa tus datos y te habilita. Tú decides cuándo te conectas y cobras en efectivo o por transferencia.'],
   ['Me sale "cuenta en revisión"',
    'A los conductores y a sus vehículos los habilita un administrador antes de poder recibir solicitudes. Si ya pasaron varias horas, ábrenos un caso con tu placa y lo revisamos.'],
   ['Olvidé mi PIN',
@@ -4467,7 +4495,7 @@ const FAQ = [
   ['¿Qué es el PIN de viaje?',
    'Cuando un conductor acepta tu viaje, en tu pantalla aparece un PIN de 4 dígitos. Díselo al conductor al subir: él lo escribe en su app para iniciar el viaje. Así confirmas que te subes al carro correcto y el conductor que lleva a la persona correcta. No lo compartas antes de subir.'],
   ['¿Cómo se paga?',
-   'Todo es en efectivo, directo al conductor al terminar el servicio. Llevu nunca te cobra por adelantado ni pide datos de tarjeta.'],
+   'Directo al conductor al terminar el servicio, en efectivo o por transferencia, como prefieras. Llevu nunca te cobra por adelantado ni pide datos de tarjeta.'],
   ['Dejé algo olvidado en el carro',
    'Abre un caso en "Viaje o envío" con la fecha y el destino. Contactamos al conductor por ti.'],
   ['¿Puedo cancelar?',
@@ -4865,10 +4893,11 @@ function pasoForm(sh) {
         <div class="s">${S.activos.map(s => (ESTADO_CORTO[s.estado] || (() => ''))(s)).slice(0, 2).join(' · ')}</div></div>
       <span style="font-size:20px">›</span>
     </button>` : '';
-  sh.innerHTML = `
+  const hayLugares = sugerencias().length > 0;
+  sh.innerHTML = `<div class="form-pedido">
     ${banner}
     ${candado}
-    <div class="segmented" style="margin-bottom:12px">
+    <div class="segmented">
       <button data-tipo="viaje" class="${S.tipo === 'viaje' ? 'on' : ''}">Viaje</button>
       <button data-tipo="paquete" class="${S.tipo === 'paquete' ? 'on' : ''}">Envío</button>
       <button data-tipo="trasteo" class="${S.tipo === 'trasteo' ? 'on' : ''}">Trasteo</button>
@@ -4876,30 +4905,27 @@ function pasoForm(sh) {
     ${lleno ? `<div class="aviso" style="margin-bottom:10px">${S.tipo === 'viaje'
       ? 'Ya tienes un viaje en curso. Puedes pedir otro cuando termine; mientras tanto sí puedes mandar envíos.'
       : 'Tienes 10 envíos activos, que es el máximo. Espera a que se entregue alguno.'}</div>` : ''}
-    <h2 style="margin-bottom:10px">${S.tipo === 'viaje' ? 'Hola ' + esc((S.perfil.nombre || '').split(' ')[0]) + ', ¿a dónde vas?' : S.tipo === 'trasteo' ? '¿Desde dónde y a dónde es el trasteo?' : '¿Qué mandas y a dónde?'}</h2>
-    <div class="chips" id="chips-inicio"></div>
-    <div class="card" style="padding:4px 14px;display:flex;align-items:center;gap:8px">
+    <h2 class="saludo">${S.tipo === 'viaje' ? 'Hola ' + esc((S.perfil.nombre || '').split(' ')[0]) + ', ¿a dónde vas?' : S.tipo === 'trasteo' ? '¿Desde dónde y a dónde es el trasteo?' : '¿Qué mandas y a dónde?'}</h2>
+    ${hayLugares ? '<div class="chips" id="chips-inicio"></div>' : ''}
+    <div class="card ruta-pedido">
       <div class="grow" style="flex:1;min-width:0">
         <button class="locbtn" data-cual="origen">
           <div class="rot"><span class="num-mini ini"></span>Recogida</div>
-          <div class="t">${o ? esc(o.texto) : 'Punto de recogida'}</div>
-          <div class="s">${o ? 'Toca para cambiar' : 'Elige en el mapa o busca la dirección'}</div></button>
+          <div class="t${o ? '' : ' vacio'}">${o ? esc(o.texto) : '¿Dónde te recogemos?'}</div></button>
         ${S.paradas.map((x, i) => `<div class="locfila">
           <button class="locbtn" data-cual="parada" data-i="${i}">
             <div class="rot"><span class="num-mini">${i + 1}</span>Destino ${i + 1}</div>
-            <div class="t">${esc(x.texto || 'Destino ' + (i + 1))}</div>
-            <div class="s">Toca para cambiar</div></button>
+            <div class="t">${esc(x.texto || 'Destino ' + (i + 1))}</div></button>
           <button class="quitar" data-quitar="${i}" aria-label="Quitar el destino ${i + 1}">${IC.cerrar('sm')}</button></div>`).join('')}
         <button class="locbtn" data-cual="destino">
           <div class="rot"><span class="num-mini fin"></span>${S.paradas.length ? 'Destino final' : (S.tipo === 'viaje' ? 'Destino' : 'Entrega')}</div>
-          <div class="t">${d ? esc(d.texto) : (S.tipo === 'viaje' ? 'Elige tu destino' : 'Dirección de entrega')}</div>
-          <div class="s">${d ? 'Toca para cambiar' : 'Elige en el mapa o busca la dirección'}</div></button>
+          <div class="t${d ? '' : ' vacio'}">${d ? esc(d.texto) : (S.tipo === 'viaje' ? '¿A dónde vas?' : 'Dirección de entrega')}</div></button>
+        ${o && d && S.paradas.length < MAX_PARADAS ? `<button class="loc-mas" id="p-parada">+ Agregar otro destino</button>` : ''}
       </div>
       ${o && d ? `<button class="iconbtn" id="p-swap" aria-label="Intercambiar recogida y destino" title="Intercambiar">
         <svg viewBox="0 0 24 24"><path d="M7 20V5M7 5 4 8M7 5l3 3M17 4v15M17 19l3-3M17 19l-3-3"/></svg></button>` : ''}
     </div>
-    ${o && d && S.paradas.length < MAX_PARADAS ? `<button class="btn suave full sm" id="p-parada" style="margin-top:8px">+ Agregar otro destino</button>` : ''}
-    <button class="btn primary full" id="p-seguir" style="margin-top:12px" ${o && d && !lleno && !candado ? '' : 'disabled'}>Continuar</button>`;
+    <button class="btn primary full" id="p-seguir" ${o && d && !lleno && !candado ? '' : 'disabled'}>Continuar</button></div>`;
   armarCandado();
   const ba = $('#p-activos');
   if (ba) ba.onclick = () => { if (S.activos.length === 1) enfocar(S.activos[0]); else { S.paso = 'pedidos'; mapa.firma = null; render(); } };
@@ -4913,7 +4939,7 @@ function pasoForm(sh) {
   });
   const bp = $('#p-parada');
   if (bp) bp.onclick = () => abrirSelector('nuevo', null);
-  chipsLugares('#chips-inicio', l => fijarPunto('destino', { lat: l.lat, lng: l.lng }, l.etiqueta));
+  if (hayLugares) chipsLugares('#chips-inicio', l => fijarPunto('destino', { lat: l.lat, lng: l.lng }, l.etiqueta));
   const sw = $('#p-swap');
   if (sw) sw.onclick = () => {
     const a = S.origen; S.origen = S.destino; S.destino = a;
@@ -5109,16 +5135,13 @@ function pasoPrecio(sh) {
       <div class="amount">$${S.precio.toFixed(2)}</div>
       <div class="stepper"><button id="pr-menos">−</button><button id="pr-mas">+</button></div>
     </div>
-    <div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
-      <div class="grow"><div style="font-weight:600">Asignar al primero que acepte</div></div>
-      <button class="switch ${S.auto ? 'on' : ''}" id="sw-auto"><i></i></button>
+    <div class="card" style="display:flex;align-items:center;gap:12px;padding:10px 12px">
+      <div style="flex:1;min-width:0;font-weight:600">Asignar al primero que acepte</div>
+      <button class="switch ${S.auto ? 'on' : ''}" id="sw-auto" aria-label="Asignar al primero que acepte"><i></i></button>
     </div>
-    <div class="card oculta-compacta">
-      <div class="kv"><span class="k">Recorrido</span><span class="v">${S.km} km · ${S.dur} min${textoParadas(S.paradas.length)}</span></div>
-      <div class="kv"><span class="k">Pasajeros</span><span class="v">${S.pasajeros}</span></div>
-      <div class="kv"><span class="k">Pago</span><span class="v">Efectivo al conductor</span></div>
-    </div>
-    <button class="btn primary full" id="p-publicar" style="margin-top:12px">Buscar conductor por ${money(S.precio)}</button>`;
+    <!-- Recorrido, pasajeros y pago en una línea: antes eran tres filas -->
+    <div class="resumen-linea">${IC.ruta('sm')}<span>${S.km} km · ${S.dur} min${textoParadas(S.paradas.length)} · ${S.pasajeros} ${S.pasajeros === 1 ? 'pasajero' : 'pasajeros'} · Efectivo o transferencia</span></div>
+    <button class="btn primary full" id="p-publicar" style="margin-top:10px">Buscar conductor por ${money(S.precio)}</button>`;
   $('#b-atras').onclick = () => { S.paso = 'detalles'; render(); };
   /* De 5 en 5 centavos, igual que la contraoferta del conductor */
   $('#pr-menos').onclick = () => { S.precio = Math.max(minPermitido, +(S.precio - PASO_PRECIO).toFixed(2)); render(); };
@@ -5140,7 +5163,7 @@ function pasoPrecioFijo(sh, t) {
         <div class="kv"><span class="k">Vehículo</span><span class="v">${v.t}</span></div>
         <div class="kv"><span class="k">Ayudantes</span><span class="v">${S.ayudantes ? S.ayudantes + ' · ' + money(S.ayudantes * AYUDANTE) : 'Ninguno'}</span></div>
         <div class="kv"><span class="k">Carga</span><span class="v">${esc(S.descripcion)}</span></div>
-        <div class="kv"><span class="k">Pago</span><span class="v">Efectivo al conductor</span></div>
+        <div class="kv"><span class="k">Pago</span><span class="v">Efectivo o transferencia</span></div>
       </div>
       <button class="btn primary full" id="p-publicar" style="margin-top:12px">Pedir trasteo por ${money(t.final)}</button>`;
     $('#b-atras').onclick = () => { S.paso = 'detalles'; render(); };
@@ -5423,8 +5446,8 @@ function compartirTexto(titulo, txt) {
 /* Invitaciones: el boca a boca es lo que más usuarios y conductores trae. */
 function invitar(aConductor) {
   compartirTexto('Llevu', aConductor
-    ? `¿Tienes carro, moto, camioneta o camión? Gana dinero con Llevu en Quito: te conectas cuando quieras, ves el precio antes de aceptar y cobras en efectivo. Regístrate como conductor aquí: ${URL_CONDUCTOR}`
-    : `Te recomiendo Llevu para pedir viajes, envíos y trasteos en Quito. En los viajes tú pones el precio y pagas en efectivo al conductor. Descárgala aquí: ${URL_WEB}`);
+    ? `¿Tienes carro, moto, camioneta o camión? Gana dinero con Llevu en Quito: te conectas cuando quieras, ves el precio antes de aceptar y cobras en efectivo o por transferencia. Regístrate como conductor aquí: ${URL_CONDUCTOR}`
+    : `Te recomiendo Llevu para pedir viajes, envíos y trasteos en Quito. En los viajes tú pones el precio y pagas al conductor en efectivo o por transferencia. Descárgala aquí: ${URL_WEB}`);
 }
 
 /* PIN de viaje (como Uber): el pasajero se lo dice al conductor al
@@ -5506,7 +5529,7 @@ function pasoCalificar(sh, sArg) {
   const quien = S.modo === 'conductor' ? s.pasajero_nombre : s.conductor_nombre;
   sh.innerHTML = `
     <h2 style="text-align:center">Listo</h2>
-    <p class="dim" style="text-align:center;margin:6px 0 0">${S.modo === 'conductor' ? 'Ganaste' : 'Pagaste'} ${money(s.precio_final || s.precio_ofrecido)} en efectivo</p>
+    <p class="dim" style="text-align:center;margin:6px 0 0">${S.modo === 'conductor' ? 'Ganaste' : 'Pagaste'} ${money(s.precio_final || s.precio_ofrecido)}</p>
     <div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button data-n="${n}">★</button>`).join('')}</div>
     <p class="dim" style="text-align:center;margin-top:-8px">¿Cómo estuvo ${esc(quien || 'el viaje')}?</p>
     <input id="cal-com" class="input" placeholder="Comentario (opcional)" style="margin:14px 0 12px">
@@ -6289,7 +6312,21 @@ function modalServicio(x) {
    página, para que no se pueda saltar desde el navegador.
    ============================================================ */
 const FACE_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15';
-const FACE = { carga: null };
+/* Rapidez (1.6.4):
+   • Los modelos (unos 8 MB, que después quedan en la caché del navegador)
+     se bajan en segundo plano antes de abrir la cámara: precargarRostro()
+     a quien le toca registrar su rostro o verificarse hoy, y capturar()
+     los pide a la vez que la cámara en vez de después.
+   • Tras bajarlos se "calientan": la primera pasada de cada red compila
+     sus programas de WebGL y tardaba 1-3 s con la cámara ya abierta.
+   • Mientras la persona se acomoda solo corren el detector chico y el de
+     expresiones. La huella del rostro (la red pesada) se calcula una sola
+     vez, del mismo cuadro que se guarda como foto. */
+const FACE = { carga: null, listo: false };
+const OPC_ROSTRO = f => ({
+  rapida: new f.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: .5 }),
+  precisa: new f.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: .5 })
+});
 function cargarFaceApi() {
   if (FACE.carga) return FACE.carga;
   FACE.carga = new Promise((res, rej) => {
@@ -6300,38 +6337,78 @@ function cargarFaceApi() {
     sc.onload = async () => {
       try {
         const f = window.faceapi, M = FACE_URL + '/model';
+        try { f.tf.enableProdMode(); } catch (e) {}
         await Promise.all([
           f.nets.tinyFaceDetector.loadFromUri(M),
           f.nets.faceLandmark68Net.loadFromUri(M),
           f.nets.faceRecognitionNet.loadFromUri(M),
           f.nets.faceExpressionNet.loadFromUri(M)
         ]);
+        await calentarFaceApi(f);
+        FACE.listo = true;
         res(f);
       } catch (e) { FACE.carga = null; rej(e); }
     };
-    sc.onerror = () => { FACE.carga = null; rej(new Error('No se pudo cargar el verificador facial. Revisa tu conexión')); };
+    sc.onerror = () => { FACE.carga = null; sc.remove(); rej(new Error('No se pudo cargar el verificador facial. Revisa tu conexión')); };
     document.head.appendChild(sc);
   });
   return FACE.carga;
 }
+/* Una pasada de cada red sobre una imagen gris: no encuentra a nadie,
+   pero deja compilado todo lo que se usa después con la cámara. */
+async function calentarFaceApi(f) {
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 160;
+    const x = c.getContext('2d');
+    x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, 160, 160);
+    const o = OPC_ROSTRO(f);
+    await f.detectSingleFace(c, o.rapida);
+    await f.detectSingleFace(c, o.precisa);
+    await f.nets.faceExpressionNet.predictExpressions(c);
+    await f.nets.faceLandmark68Net.detectLandmarks(c);
+    await f.nets.faceRecognitionNet.computeFaceDescriptor(c);
+  } catch (e) {}
+}
+/* Baja el verificador cuando la app está quieta, solo a quien lo va a
+   usar pronto (sin rostro registrado, o conductor sin verificar hoy) y
+   nunca con el ahorro de datos del teléfono activado. */
+function precargarRostro() {
+  if (FACE.carga || !S.perfil || S.perfil.desdeCache) return;
+  if (navigator.connection && navigator.connection.saveData) return;
+  if (rostroRegistrado() && !(S.modo === 'conductor' && !verificadoHoy())) return;
+  const ir = () => { if (!FACE.carga) cargarFaceApi().catch(() => {}); };
+  if ('requestIdleCallback' in window) requestIdleCallback(ir, { timeout: 5000 }); else setTimeout(ir, 2500);
+}
 
-/* Foto reducida a 960 px de ancho en JPEG: suficiente para reconocer a
-   alguien y liviana para subir con datos móviles. */
-function fotoDe(video, espejo) {
+/* Un cuadro de la cámara de hasta 960 px de ancho, sin espejo: de aquí
+   sale la huella del rostro y también la foto que se guarda. */
+function cuadroDe(video) {
   const w = Math.min(960, video.videoWidth || 960);
-  const h = Math.round(w * (video.videoHeight || 1280) / (video.videoWidth || 960));
+  const h = Math.round(w * (video.videoHeight || 720) / (video.videoWidth || 960));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
+  c.getContext('2d').drawImage(video, 0, 0, w, h);
+  return c;
+}
+/* La foto se guarda en espejo, como la persona se ve en la pantalla, en
+   JPEG liviano para subirla rápido con datos móviles. */
+function jpegEspejo(cuadro) {
+  const c = document.createElement('canvas');
+  c.width = cuadro.width; c.height = cuadro.height;
   const x = c.getContext('2d');
-  if (espejo) { x.translate(w, 0); x.scale(-1, 1); }
-  x.drawImage(video, 0, 0, w, h);
-  return new Promise(r => c.toBlob(r, 'image/jpeg', .86));
+  x.translate(c.width, 0); x.scale(-1, 1);
+  x.drawImage(cuadro, 0, 0);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', .85));
 }
 
 /* Abre la cámara frontal en un modal. Pide mirar de frente y luego
    sonreír (prueba de que es una persona real y no una foto), y dispara
    sola cuando face-api reconoce el rostro. Devuelve { blob, descriptor }. */
 function capturar(titulo, ayuda) {
+  /* El verificador se baja mientras se abre la cámara, no después */
+  const cargando = cargarFaceApi();
+  cargando.catch(() => {});
   return new Promise(async res => {
     modal(`<div class="grip"></div>
       <div class="head"><div class="grow"><h2>${esc(titulo)}</h2><div class="dim">${esc(ayuda)}</div></div>
@@ -6357,7 +6434,7 @@ function capturar(titulo, ayuda) {
 
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false
+        video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } }, audio: false
       });
     } catch (e) {
       msg('No pudimos abrir la cámara. Da permiso de cámara a Llevu y vuelve a intentarlo.');
@@ -6368,11 +6445,12 @@ function capturar(titulo, ayuda) {
     v.srcObject = stream;
     await v.play().catch(() => {});
 
-    msg('Preparando el verificador facial...');
+    if (!FACE.listo) msg('Preparando el verificador facial...');
     let f;
-    try { f = await cargarFaceApi(); }
+    try { f = await cargando; }
     catch (e) { msg(e.message || 'No se pudo cargar el verificador'); return; }
-    const opts = new f.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: .5 });
+    if (parar) return;
+    const opts = OPC_ROSTRO(f);
     const marcar = n => ['pc-1', 'pc-2', 'pc-3'].forEach((id, i) => {
       const el = $('#' + id); if (!el) return;
       el.className = i < n ? 'ok' : i === n ? 'on' : '';
@@ -6383,7 +6461,7 @@ function capturar(titulo, ayuda) {
     msg('Pon tu rostro dentro del óvalo y mira de frente, serio');
     while (!parar) {
       let d = null;
-      try { d = await f.detectSingleFace(v, opts).withFaceLandmarks().withFaceExpressions().withFaceDescriptor(); } catch (e) {}
+      try { d = await f.detectSingleFace(v, opts.rapida).withFaceExpressions(); } catch (e) {}
       if (parar) break;
       if (!d) {
         seguidas = 0;
@@ -6400,18 +6478,27 @@ function capturar(titulo, ayuda) {
               if (++seguidas >= 2) { fase = 1; seguidas = 0; marcar(1); msg('¡Bien! Ahora sonríe 😊'); }
               else msg('Quieto, mirando de frente...');
             } else { seguidas = 0; msg('Primero mira de frente, sin sonreír'); }
-          } else if (feliz > .85) {
+          } else if (feliz > .8) {
             if (++seguidas >= 2) {
-              marcar(2);
-              msg('¡Listo!');
-              const blob = await fotoDe(v, true);
-              return fin({ blob, descriptor: Array.from(d.descriptor).map(n => +n.toFixed(6)) });
-            }
-            msg('¡Así! Quieto un momento...');
+              /* La huella (128 números) sale una sola vez, del mismo
+                 cuadro que se guarda como foto */
+              const cuadro = cuadroDe(v);
+              let r = null;
+              try { r = await f.detectSingleFace(cuadro, opts.precisa).withFaceLandmarks().withFaceDescriptor(); } catch (e) {}
+              if (parar) break;
+              if (r) {
+                marcar(2);
+                msg('¡Listo!');
+                const blob = await jpegEspejo(cuadro);
+                return fin({ blob, descriptor: Array.from(r.descriptor).map(n => +n.toFixed(6)) });
+              }
+              seguidas = 0;
+              msg('Quieto un momento, sonriendo...');
+            } else msg('¡Así! Quieto un momento...');
           } else { seguidas = 0; msg('Ahora sonríe 😊'); }
         }
       }
-      await sleep(220);
+      await sleep(60);
     }
   });
 }
@@ -6423,6 +6510,7 @@ function capturar(titulo, ayuda) {
    alRegistrarse: viene recién creada la cuenta y se ofrece "Hacerlo después". */
 function flujoIdentidad(alRegistrarse) {
   if (!S.user) return;
+  cargarFaceApi().catch(() => {});   // se baja mientras lee y acepta
   const actualizar = rostroRegistrado();
   modal(`<div class="grip"></div>
     <h2>${alRegistrarse ? '¡Cuenta creada! Ahora tu foto' : actualizar ? 'Actualizar la foto de tu rostro' : 'Registra tu rostro'}</h2>
@@ -6722,7 +6810,7 @@ function pintarPerfil(sh) {
     <button class="btn suave full" id="pf-inv-cond" style="margin-top:10px">${IC.personas('sm')} Invitar a otros conductores</button>
 
     <button class="btn danger full" id="pf-salir" style="margin-top:14px">Cerrar sesión</button>
-    <p class="fine" style="margin-top:14px">Llevu funciona con pago en efectivo. El precio de los viajes lo acuerdas con el conductor; el de los envíos y trasteos es fijo.</p>`;
+    <p class="fine" style="margin-top:14px">Llevu funciona con pago directo al conductor, en efectivo o por transferencia. El precio de los viajes lo acuerdas con el conductor; el de los envíos y trasteos es fijo.</p>`;
   $('#sw-rol').onclick = () => setModo(S.modo === 'conductor' ? 'pasajero' : 'conductor');
   $('#pf-editar').onclick = modalSoporteEdicion;
   $('#pf-lugares').onclick = modalLugares;
@@ -6985,7 +7073,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.3', build: 13 };
+const VERSION_APP = { nombre: '1.6.4', build: 14 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
