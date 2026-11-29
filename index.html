@@ -1029,7 +1029,7 @@ const CFG = {
 const $  = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const money = n => '$' + Number(n || 0).toFixed(2);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iniciales = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1493,7 +1493,23 @@ function limpiarFalloLogin() {
 
 const celularValido = c => /^09\d{8}$/.test(c);
 const correoValido  = c => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(c);
-const claveDePin    = pin => pin + '99';
+/* OWASP A07: el PIN ya no es la contraseña de Supabase. Lo revisa la Edge
+   Function pin-acceso (hash bcrypt + bloqueo por correo) y la contraseña
+   real de cada cuenta es aleatoria, así no se puede adivinar el PIN
+   probando directo contra el servidor de sesiones. */
+const claveAleatoria = () => {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/[+/=]/g, '') + 'Aa1!';
+};
+async function pinAcceso(cuerpo, jwt) {
+  const h = { 'Content-Type': 'application/json', apikey: CFG.SUPABASE_ANON_KEY };
+  if (jwt) h.Authorization = 'Bearer ' + jwt;
+  try {
+    const r = await fetch(CFG.SUPABASE_URL + '/functions/v1/pin-acceso',
+      { method: 'POST', headers: h, body: JSON.stringify(cuerpo) });
+    return await r.json();
+  } catch (e) { return { estado: 'error', mensaje: 'Sin conexión con el servidor, revisa tu internet' }; }
+}
 
 /* Distancia y tiempo */
 function haversine(a, b) {
@@ -2729,8 +2745,11 @@ function crearAPI(url, key) {
       if (error) throw error;
     },
     async cambiarPin(pin) {
-      const { error } = await sb.auth.updateUser({ password: claveDePin(pin) });
-      if (error) throw error;
+      const { data } = await sb.auth.getSession();
+      const jwt = data && data.session && data.session.access_token;
+      if (!jwt) throw new Error('Tu sesión venció, vuelve a entrar');
+      const r = await pinAcceso({ accion: 'cambiar', pin }, jwt);
+      if (!r || r.estado !== 'ok') throw new Error((r && r.mensaje) || 'No se pudo guardar el PIN');
     },
 
     async salir() { await sb.auth.signOut(); }
@@ -3070,7 +3089,7 @@ async function registrar() {
   const btn = $('#btn-registro');
   btn.disabled = true; btn.textContent = 'Creando cuenta...';
   try {
-    const clave = claveDePin(pin);
+    const clave = claveAleatoria();
     const datos = { nombre, cedula, celular, rol };
     let r = await api.sb.auth.signUp({
       email: correo, password: clave,
@@ -3087,7 +3106,7 @@ async function registrar() {
 
     if (!r.data.session) {
       modal(`<div class="grip"></div><h2>Confirma tu correo</h2>
-        <p class="dim" style="margin:8px 0 16px">Tu cuenta se creó. Abre el mensaje que te llegó a <b>${esc(correo)}</b> para confirmarla y luego ingresa con tu PIN.</p>
+        <p class="dim" style="margin:8px 0 16px">Tu cuenta se creó. Abre el mensaje que te llegó a <b>${esc(correo)}</b> para confirmarla. Después toca <b>Olvidé mi PIN</b> para activar tu PIN.</p>
         <p class="fine">Si no te llega en unos minutos, revisa la carpeta de correo no deseado o escríbenos a ${esc(CORREO_SOPORTE)}.</p>
         <button class="btn primary full" id="ok-conf" style="margin-top:14px">Entendido</button>`);
       $('#ok-conf').onclick = cerrarModal;
@@ -3095,6 +3114,8 @@ async function registrar() {
     }
 
     S.user = r.data.user;
+    try { await api.cambiarPin(pin); }
+    catch (e) { toast('Tu cuenta se creó, pero el PIN no se guardó. Ponlo de nuevo en Perfil → Cambiar mi PIN', 'bad'); }
     await guardarPerfilNuevo({ nombre, cedula, celular, correo, rol, terminos: true });
     if (rol === 'conductor') {
       const veh = {
@@ -3171,14 +3192,16 @@ async function ingresar() {
   try {
     /* La base cuenta los PIN equivocados por correo: al 3.º avisa, al 5.º
        bloquea la cuenta 15 min (y el doble en cada bloqueo siguiente). */
-    const { data: ip, error: eip } = await api.sb.rpc('intentar_pin', { p_correo: correo, p_pin: pin });
-    if (!eip && ip && !ip.ok) {
+    const ip = await pinAcceso({ accion: 'entrar', correo, pin });
+    if (ip.estado === 'no') {
       limpiarPin('login');
       if (ip.bloqueado) return avisoBloqueo(ip.espera);
       if (ip.fallos >= 3) return avisoIntentos(ip.restantes);
+      anotarFalloLogin();
       return toast('Correo o PIN incorrectos', 'bad');
     }
-    const { data, error } = await api.sb.auth.signInWithPassword({ email: correo, password: claveDePin(pin) });
+    if (ip.estado !== 'ok') { limpiarPin('login'); return toast(ip.mensaje || 'No se pudo ingresar, intenta de nuevo', 'bad'); }
+    const { data, error } = await api.sb.auth.verifyOtp({ token_hash: ip.token_hash, type: ip.tipo || 'magiclink' });
     if (error) {
       if (/invalid login/i.test(error.message)) {
         anotarFalloLogin();
@@ -6960,7 +6983,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.2', build: 12 };
+const VERSION_APP = { nombre: '1.6.3', build: 13 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
