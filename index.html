@@ -62,9 +62,92 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230A5AFF'/%3E%3Ccircle cx='42' cy='22' r='9' fill='%23fff'/%3E%3C/svg%3E">
+<!-- Arranque rápido (1.6.5): se abren antes las conexiones que la app va
+     a usar sí o sí (Supabase y Google Maps) y las fuentes ya no frenan el
+     primer dibujo: mientras llegan se usa la del sistema. -->
+<link rel="preconnect" href="https://budyjhsqdydmrimtriox.supabase.co" crossorigin>
+<link rel="preconnect" href="https://maps.googleapis.com">
+<link rel="preconnect" href="https://maps.gstatic.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"></noscript>
+<script>
+/* ---------- Arranque rápido ----------
+   Corre antes que todo lo demás, mientras el resto de la página baja:
+   · tema claro/oscuro ya puesto, sin parpadeo;
+   · dentro de Telegram, su librería se pide ya, y tg.ready() quita el
+     cargador de Telegram en cuanto la página puede dibujarse;
+   · Google Maps empieza a bajar en paralelo para quien va a ver el mapa
+     (ya entró antes en este teléfono, o viene de Telegram). Bajar el
+     script no cuesta: Google cobra al crear el mapa, no al cargarlo. */
+window.LLEVU_SB = { url: 'https://budyjhsqdydmrimtriox.supabase.co', anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ1ZHlqaHNxZHlkbXJpbXRyaW94Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2MTM2OTAsImV4cCI6MjEwNDE4OTY5MH0.LRKkQiTwexWBLYQZ1yYhU4y5fEApI2ZRzeMvi6xlcYs' };
+window.LLEVU_GMAPS_KEY = 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4';
+(function () {
+  var ls = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  var t = ls('ruta:tema') || 'auto';
+  var oscuro = t === 'oscuro' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+
+  var tg = /tgWebApp/.test(location.hash);
+  try { if (tg) sessionStorage.setItem('llevu:tg', '1'); else tg = sessionStorage.getItem('llevu:tg') === '1'; } catch (e) {}
+  if (tg) {
+    var s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://telegram.org/js/telegram-web-app.js?57';
+    s.onload = function () {
+      var w = window.Telegram && window.Telegram.WebApp;
+      if (!w) return;
+      try { w.ready(); w.expand(); } catch (e) {}
+      /* Sin esto, arrastrar el mapa hacia abajo cierra la Mini App */
+      try { if (w.disableVerticalSwipes) w.disableVerticalSwipes(); } catch (e) {}
+    };
+    document.head.appendChild(s);
+  }
+
+  /* Ya tiene sesión y perfil guardados: la app abre directo en el mapa */
+  var pc = null;
+  try {
+    var ses = ls('sb-budyjhsqdydmrimtriox-auth-token');
+    pc = JSON.parse(ls('ruta:perfil_cache') || 'null');
+    if (!ses || !pc || !pc.id || ses.indexOf(pc.id) < 0) pc = null;
+  } catch (e) { pc = null; }
+  window.__arranqueRapido = pc;
+
+  /* Y su perfil se pide ya, con el token guardado, sin esperar a que baje
+     supabase.js: cuando la app termina de cargar, la respuesta ya llegó.
+     Si el token está por vencer no se intenta (lo renueva supabase.js). */
+  if (pc) try {
+    var se = JSON.parse(ses), SB = window.LLEVU_SB;
+    if (se.access_token && (+se.expires_at || 0) * 1000 > Date.now() + 60000) {
+      var hd = { apikey: SB.anon, Authorization: 'Bearer ' + se.access_token };
+      var q = function (ruta, uno) {
+        var h = uno ? { apikey: hd.apikey, Authorization: hd.Authorization, Accept: 'application/vnd.pgrst.object+json' } : hd;
+        return fetch(SB.url + '/rest/v1/' + ruta, { headers: h }).then(function (r) { return r.ok ? r.json() : null; });
+      };
+      window.__perfilTemprano = { uid: pc.id, p: Promise.all([
+        q('perfiles?select=*&id=eq.' + encodeURIComponent(pc.id), true),
+        q('vehiculos?select=*&conductor_id=eq.' + encodeURIComponent(pc.id) + '&activo=eq.true&limit=1')
+      ]).catch(function () { return null; }) };
+    }
+  } catch (e) {}
+
+  var gm = window.__gm = { estado: 'cargando', script: false, avisar: null };
+  window.__gmapsListo = function () { if (gm.estado === 'cargando') gm.estado = 'listo'; if (gm.avisar) gm.avisar(); };
+  window.gm_authFailure = function () { gm.estado = 'apagado'; if (gm.avisar) gm.avisar(); };
+  gm.pedir = function () {
+    if (gm.script || !window.LLEVU_GMAPS_KEY) return;
+    gm.script = true;
+    var m = document.createElement('script');
+    m.async = true;
+    m.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(window.LLEVU_GMAPS_KEY)
+      + '&callback=__gmapsListo&loading=async&language=es&region=EC&v=weekly';
+    m.onerror = function () { gm.estado = 'apagado'; if (gm.avisar) gm.avisar(); };
+    document.head.appendChild(m);
+  };
+  if (pc || tg) gm.pedir();
+})();
+</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <style>
 :root{
@@ -521,7 +604,24 @@ textarea.input{resize:none;min-height:60px}
 .aviso-cap .btn{margin-top:6px;text-decoration:none}
 .barra-prog{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:4px 0 6px}
 .barra-prog i{display:block;height:100%;width:0;background:var(--azul);transition:width .25s}
-.loading{position:fixed;inset:0;background:linear-gradient(150deg,#0A5AFF,#0842C4);display:grid;place-items:center;z-index:3000}
+/* Pantalla de carga (1.6.5): del color de la app, no un golpe azul, y
+   casi nunca se ve: quien ya entró antes abre directo en el mapa. */
+.loading{position:fixed;inset:0;background:var(--fondo);display:grid;place-items:center;z-index:3000}
+.loading .brand.big{color:var(--azul)}
+.loading .brand.big i{background:var(--azul);box-shadow:var(--sombra-azul)}
+.loading .brand.big i::after{background:#fff}
+.loading::after{content:"";position:absolute;left:50%;top:calc(50% + 36px);width:72px;height:3px;margin-left:-36px;border-radius:3px;
+  background:linear-gradient(90deg,transparent 0%,var(--azul) 50%,transparent 100%);background-size:200% 100%;animation:carga 1s linear infinite}
+@keyframes carga{from{background-position:100% 0}to{background-position:-100% 0}}
+/* Mapa ya visible, perfil todavía en camino: esqueleto y nada tocable */
+.app.arrancando .topbar,.app.arrancando #sheet,.app.arrancando #nav,.app.arrancando #fab-yo{pointer-events:none}
+.esqueleto{padding:2px 0 6px}
+.esqueleto i{display:block;height:46px;border-radius:14px;margin-bottom:10px;
+  background:linear-gradient(90deg,var(--panel2) 30%,var(--line) 50%,var(--panel2) 70%);background-size:300% 100%;animation:carga 1.3s linear infinite}
+.esqueleto .l1{height:34px;width:100%}
+.esqueleto .l2{height:22px;width:55%}
+.esqueleto .l3{height:96px}
+.esqueleto .l4{height:48px;margin-bottom:0}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 /* ---------- foco visible (teclado y lectores de pantalla) ---------- */
@@ -1023,9 +1123,9 @@ const CFG = {
      https://llevu.github.io/* y __file_url__//* (la app), solo a Maps
      JavaScript API y con tope diario de cargas. Vacía o rechazada, el
      mapa sigue con las teselas de abajo. */
-  GMAPS_KEY: 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4',
-  SUPABASE_URL: 'https://budyjhsqdydmrimtriox.supabase.co',      // ej: https://xxxxxxxx.supabase.co
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ1ZHlqaHNxZHlkbXJpbXRyaW94Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2MTM2OTAsImV4cCI6MjEwNDE4OTY5MH0.LRKkQiTwexWBLYQZ1yYhU4y5fEApI2ZRzeMvi6xlcYs', // clave anon pública
+  GMAPS_KEY: window.LLEVU_GMAPS_KEY || '',   // se define arriba, en <head>
+  SUPABASE_URL: window.LLEVU_SB.url,      // ej: https://xxxxxxxx.supabase.co
+  SUPABASE_ANON_KEY: window.LLEVU_SB.anon, // clave anon pública
 
   /* Mapa base. CARTO estampa "API KEY REQUIRED" sobre las teselas
      cuando la petición llega sin referer, por ejemplo al abrir este
@@ -1161,16 +1261,7 @@ const enTelegram = (() => {
 function prepararTelegram() {
   if (!enTelegram()) return;
   document.documentElement.classList.add('en-telegram');
-  const sc = document.createElement('script');
-  sc.src = 'https://telegram.org/js/telegram-web-app.js?57';
-  sc.onload = () => {
-    const tg = window.Telegram && window.Telegram.WebApp;
-    if (!tg) return;
-    try { tg.ready(); tg.expand(); } catch (e) {}
-    /* Sin esto, arrastrar el mapa hacia abajo cierra la Mini App */
-    try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) {}
-  };
-  document.head.appendChild(sc);
+  /* La librería de Telegram ya se pidió en <head> (arranque rápido) */
   /* WhatsApp, Waze y Google Maps se abren fuera de Telegram */
   document.addEventListener('click', e => {
     const a = e.target.closest && e.target.closest('a[href^="http"]');
@@ -1728,23 +1819,20 @@ const TILES  = () => esOscuro() ? CFG.TILES_OSCURO
 const GMAPS = {
   estado: CFG.GMAPS_KEY ? 'cargando' : 'apagado',
   listo: () => GMAPS.estado === 'listo' && !!(window.google && google.maps) && !!L.gridLayer.googleMutant,
+  /* El script lo pide el arranque rápido de <head> (gm.pedir), muchas
+     veces antes de que haya mapa; aquí solo se escucha cómo terminó. */
   cargar() {
-    if (GMAPS.estado !== 'cargando') return;
-    window.gm_authFailure = () => {
-      GMAPS.estado = 'apagado';
-      if (mapa.m) mapa.pintarTeselas();
+    const gm = window.__gm;
+    if (GMAPS.estado !== 'cargando' || !gm) { if (!gm) GMAPS.estado = 'apagado'; return; }
+    const seguir = repintar => {
+      if (gm.estado === 'apagado') GMAPS.estado = 'apagado';
+      else if (gm.estado === 'listo' && GMAPS.estado === 'cargando') GMAPS.estado = 'listo';
+      else return;
+      if (repintar && mapa.m) mapa.pintarTeselas();
     };
-    window.__gmapsListo = () => {
-      if (GMAPS.estado !== 'cargando') return;
-      GMAPS.estado = 'listo';
-      if (mapa.m) mapa.pintarTeselas();
-    };
-    const sc = document.createElement('script');
-    sc.async = true;
-    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(CFG.GMAPS_KEY)
-      + '&callback=__gmapsListo&loading=async&language=es&region=EC&v=weekly';
-    sc.onerror = () => { GMAPS.estado = 'apagado'; };
-    document.head.appendChild(sc);
+    gm.avisar = () => seguir(true);
+    gm.pedir();
+    seguir(false);
   }
 };
 const ESTILO_GMAPS_OSCURO = [
@@ -1872,8 +1960,8 @@ const mapa = {
       minZoom: 6
     }).setView([QUITO.lat, QUITO.lng], 14);
     this.m.attributionControl.setPrefix('Leaflet');
-    this.pintarTeselas();
     GMAPS.cargar();
+    this.pintarTeselas();
     setTimeout(() => this.m.invalidateSize(), 250);
     this.vigilarTamano();
     /* Arrastrar o hacer zoom con el dedo manda: mientras el usuario esté
@@ -3031,6 +3119,7 @@ const pantallaAcceso = () => {
   $('#loading').classList.add('hidden');
   $('#auth').classList.remove('hidden');
   $('#app').classList.add('hidden');
+  $('#app').classList.remove('arrancando');
   pintarEstadoCfg();
   pintarDescarga();
   enlaceDeRegistro();
@@ -3316,12 +3405,32 @@ async function entrarConGoogle() {
   if (error) toast(error.message, 'bad');
 }
 
-async function cargarPerfil() {
+/* Al arrancar lo piden a la vez getSession y onAuthStateChange: una sola
+   consulta en vuelo para los dos, no dos tandas a la base. */
+let perfilEnVuelo = null;
+function cargarPerfil() {
+  if (!perfilEnVuelo) perfilEnVuelo = cargarPerfilDeRed().finally(() => { perfilEnVuelo = null; });
+  return perfilEnVuelo;
+}
+async function cargarPerfilDeRed() {
   const api = S.api;
-  /* Perfil y vehículo se piden a la vez: arranca en un solo viaje a la red. */
-  const pVeh = api.sb.from('vehiculos').select('*').eq('conductor_id', S.user.id).eq('activo', true).limit(1);
-  const { data } = await api.sb.from('perfiles').select('*').eq('id', S.user.id).maybeSingle();
-  let perfil = data;
+  /* Lo que ya pidió el arranque rápido de <head>, si es de esta cuenta */
+  let perfil = null, vehTemprano = null;
+  const temprano = window.__perfilTemprano;
+  window.__perfilTemprano = null;
+  if (temprano && temprano.uid === S.user.id) {
+    const r = await temprano.p;
+    if (r && r[0] && r[0].id === S.user.id) {
+      perfil = r[0];
+      if (Array.isArray(r[1])) vehTemprano = { data: r[1] };
+    }
+  }
+  /* Perfil y vehículo a la vez, en un solo viaje a la red. Ojo: una
+     consulta de supabase-js no sale hasta que alguien la espera; el
+     .then() la dispara ya (antes salían una detrás de otra). */
+  const pVeh = vehTemprano ? Promise.resolve(vehTemprano)
+    : api.sb.from('vehiculos').select('*').eq('conductor_id', S.user.id).eq('activo', true).limit(1).then(r => r);
+  if (!perfil) perfil = (await api.sb.from('perfiles').select('*').eq('id', S.user.id).maybeSingle()).data;
   if (!perfil) {
     const md = S.user.user_metadata || {};
     await guardarPerfilNuevo({
@@ -3391,8 +3500,14 @@ async function arrancarApp() {
   S.arrancadoPara = S.user.id;
   $('#loading').classList.add('hidden');
   $('#auth').classList.add('hidden');
-  $('#app').classList.remove('hidden');
-  if (!mapa.m) mapa.init(); else setTimeout(() => mapa.m.invalidateSize(), 200);
+  $('#app').classList.remove('hidden', 'arrancando');
+  if (!mapa.m) mapa.init();
+  else {
+    /* Si el arranque rápido adivinó mal el rol, cambian las teselas */
+    if (mapa.modoCapa && mapa.modoCapa !== S.modo) mapa.pintarTeselas();
+    setTimeout(() => mapa.m.invalidateSize(), 200);
+  }
+  mapa.modoCapa = S.modo;
   ubicarme();
   pintarTop();
   S.paso = S.modo === 'conductor' ? 'solicitudes' : 'form';
@@ -7073,7 +7188,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.4', build: 14 };
+const VERSION_APP = { nombre: '1.6.5', build: 15 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
@@ -7212,10 +7327,28 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - anunciosRevisados > 10 * 60000) revisarAnuncios();
 });
 
+/* Arranque rápido: quien ya entró antes en este teléfono ve el mapa de
+   una vez, con un esqueleto en la hoja mientras llega su perfil. Hasta
+   entonces no se puede tocar nada (.arrancando); si la sesión resultó
+   vencida, pantallaAcceso() lo tapa todo como siempre. */
+function mostrarCascaron(pc) {
+  try {
+    S.modo = pc.rol === 'conductor' ? 'conductor' : 'pasajero';
+    $('#app').classList.add('arrancando');
+    $('#app').classList.remove('hidden');
+    $('#auth').classList.add('hidden');
+    $('#loading').classList.add('hidden');
+    $('#sheetbody').innerHTML = '<div class="esqueleto" aria-label="Cargando"><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i></div>';
+    if (!mapa.m) mapa.init();
+    mapa.modoCapa = S.modo;
+  } catch (e) { console.warn('[Llevu] arranque rápido', e); }
+}
+
 (async function arranque() {
   /* El enlace de "olvidé mi PIN" vuelve con type=recovery en el hash */
   const recuperando = location.hash.includes('type=recovery');
   if (!hayConfig()) { pantallaAcceso(); return; }
+  if (window.__arranqueRapido && !recuperando) mostrarCascaron(window.__arranqueRapido);
   try {
     await sesionNativaPrevia();
     const api = conectar();
@@ -7228,7 +7361,7 @@ document.addEventListener('visibilitychange', () => {
         S.user = sesion.user;
         if (!S.perfil) {
           await cargarPerfil();
-          if (S.perfil && $('#app').classList.contains('hidden')) arrancarApp();
+          if (S.perfil && ($('#app').classList.contains('hidden') || $('#app').classList.contains('arrancando'))) arrancarApp();
         }
       }
     });
