@@ -38,6 +38,12 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (req.mode === 'navigate') {
     if (esPortada(url)) e.respondWith(portada(e));
+    /* Otras páginas del sitio (admin.html, quito/…): directo de internet,
+       aprovechando la petición que el navegador ya adelantó */
+    else e.respondWith((async () => {
+      try { const r = await e.preloadResponse; if (r) return r; } catch (_) {}
+      return fetch(req);
+    })());
     return;
   }
   if (esPropio(url)) e.respondWith(CODIGO.test(url.pathname) ? codigo(req) : guardado(e, req));

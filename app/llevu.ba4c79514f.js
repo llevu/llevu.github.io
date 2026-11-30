@@ -957,6 +957,8 @@ const mapa = {
        centra la recogida: así las primeras teselas se bajan una sola vez */
     }).setView([S.pos.lat, S.pos.lng], S.modo === 'conductor' ? 15 : 16);
     this.m.attributionControl.setPrefix('Leaflet');
+    /* Teselas de Google en pausa (fallaron hace poco en este teléfono): plan B */
+    if (GT.apagado && CFG.GMAPS_KEY) GMAPS.cargar();
     this.pintarTeselas();
     setTimeout(() => this.m.invalidateSize(), 250);
     this.vigilarTamano();
