@@ -640,11 +640,15 @@ function factorTiempoLocal(fecha = new Date()) {
   return factor;
 }
 
+/* Viajes y envíos: $ por km y recargo sobre el $ por minuto del horario
+   (desde 1.6.7: +2 centavos el km y +5 % el tiempo; los minutos salen de
+   Google con el tráfico del momento). */
+const PRECIO_KM = 0.24, RECARGO_MIN = 1.05;
 function tarifa(km, tipo, opts = {}) {
   const min = opts.min != null ? opts.min : ((typeof S !== 'undefined' && S.dur && S.km === km) ? S.dur : minRuta(km));
   if (tipo === 'trasteo') return tarifaTrasteo(km, min, opts.vehiculo, opts.ayudantes);
-  const factorMin = factorTiempoLocal();
-  let p = 0.22 * km + factorMin * min;
+  const factorMin = factorTiempoLocal() * RECARGO_MIN;
+  let p = PRECIO_KM * km + factorMin * min;
 
   const veh = tipo === 'paquete' ? vehDe(opts.vehiculo) : VEHICULOS.carro;
   if (tipo === 'paquete') {
@@ -903,10 +907,67 @@ async function rutaReal(a, b) {
     return { pts: puntosCurva(a, b), km, min: minRuta(km), real: false };
   }
 }
-/* La misma idea con varias paradas en un solo pedido a OSRM. */
-async function rutaMulti(puntos) {
+/* Ruta de Google con el tráfico del momento (Routes API). Se usa en el
+   pedido que arma el pasajero, porque de ahí salen la distancia y los
+   minutos de la tarifa: OSRM no sabe del tráfico y daba tiempos cortos.
+   Cada consulta con tráfico se cobra (5.000 gratis al mes en la cuenta de
+   Google, después ~1 centavo), así que se guarda 5 minutos y los demás
+   dibujos de rutas siguen con OSRM. Si Google falla, se sigue con OSRM. */
+const RUTA_G = { url: 'https://routes.googleapis.com/directions/v2:computeRoutes', pausa: 0, vida: 5 * 60e3 };
+function decodificarPolilinea(t) {
+  const pts = [];
+  let i = 0, lat = 0, lng = 0;
+  while (i < t.length) {
+    for (const eje of [0, 1]) {
+      let r = 0, d = 0, b;
+      do { b = t.charCodeAt(i++) - 63; r |= (b & 31) << d; d += 5; } while (b >= 32 && i < t.length);
+      const v = (r & 1) ? ~(r >> 1) : (r >> 1);
+      if (eje) lng += v; else lat += v;
+    }
+    pts.push([lat / 1e5, lng / 1e5]);
+  }
+  return pts;
+}
+async function rutaConTrafico(ps) {
+  if (!CFG.GMAPS_KEY || Date.now() < RUTA_G.pausa) return null;
+  const k = 'g:' + ps.map(p => p.lat.toFixed(4) + ',' + p.lng.toFixed(4)).join(';');
+  const c = cacheRutas[k];
+  if (c && Date.now() - c.t < RUTA_G.vida) return c.r;
+  const ll = p => ({ location: { latLng: { latitude: +p.lat, longitude: +p.lng } } });
+  const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(RUTA_G.url, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': CFG.GMAPS_KEY,
+        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline' },
+      body: JSON.stringify({
+        origin: ll(ps[0]), destination: ll(ps[ps.length - 1]), intermediates: ps.slice(1, -1).map(ll),
+        travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE', polylineQuality: 'OVERVIEW',
+        languageCode: 'es-419', regionCode: 'EC', units: 'METRIC'
+      })
+    });
+    /* Clave sin permiso para Routes API o tope de Google: 30 min con OSRM */
+    if (!r.ok) { if (r.status === 403 || r.status === 429) RUTA_G.pausa = Date.now() + 30 * 60e3; return null; }
+    const j = await r.json();
+    const rt = j && j.routes && j.routes[0];
+    if (!rt || !rt.distanceMeters || !rt.polyline) return null;
+    const res = {
+      pts: decodificarPolilinea(rt.polyline.encodedPolyline),
+      km: +(rt.distanceMeters / 1000).toFixed(2),
+      min: Math.max(2, Math.round(parseFloat(rt.duration) / 60)),
+      real: true, trafico: true
+    };
+    cacheRutas[k] = { t: Date.now(), r: res };
+    return res;
+  } catch (e) { return null; }
+  finally { clearTimeout(reloj); }
+}
+/* La misma idea con varias paradas en un solo pedido a OSRM.
+   Con { trafico: true } primero se pregunta a Google. */
+async function rutaMulti(puntos, opts = {}) {
   const ps = puntos.filter(Boolean);
   if (ps.length < 2) return { pts: ps.map(p => [p.lat, p.lng]), km: 0, min: 0 };
+  if (opts.trafico) { const g = await rutaConTrafico(ps); if (g) return g; }
   if (ps.length === 2) return rutaReal(ps[0], ps[1]);
   const k = 'm:' + ps.map(p => p.lat.toFixed(4) + ',' + p.lng.toFixed(4)).join(';');
   if (cacheRutas[k]) return cacheRutas[k];
@@ -1222,27 +1283,27 @@ const mapa = {
     this.borde = L.polyline(pts, { color: CONTRA(), weight: 9, opacity: .95 }).addTo(this.m);
     this.linea = L.polyline(pts, { color: AZUL(), weight: 5, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(this.m);
   },
-  async ruta(a, b) {
+  async ruta(a, b, opts = {}) {
     [this.borde, this.linea].forEach(l => { if (l) this.m.removeLayer(l); });
     this.borde = this.linea = null;
     if (!a || !b) return null;
     const mio = ++this.token;
     this.dibujarLinea(puntosCurva(a, b));            // provisional mientras llega la ruta real
-    const r = await rutaReal(a, b);
+    const r = opts.trafico ? await rutaMulti([a, b], opts) : await rutaReal(a, b);
     if (mio !== this.token) return r;                 // el usuario ya cambió los puntos
     this.dibujarLinea(r.pts);
     this.ultima = r;
     return r;
   },
   /* Igual que ruta(), pero pasando por todas las paradas en orden. */
-  async rutaVarias(pts) {
+  async rutaVarias(pts, opts = {}) {
     const ps = (pts || []).filter(Boolean);
-    if (ps.length <= 2) return this.ruta(ps[0], ps[1]);
+    if (ps.length <= 2) return this.ruta(ps[0], ps[1], opts);
     [this.borde, this.linea].forEach(l => { if (l) this.m.removeLayer(l); });
     this.borde = this.linea = null;
     const mio = ++this.token;
     this.dibujarLinea(ps.map(p => [p.lat, p.lng]));   // provisional
-    const r = await rutaMulti(ps);
+    const r = await rutaMulti(ps, opts);
     if (mio !== this.token) return r;
     this.dibujarLinea(r.pts);
     this.ultima = r;
@@ -3181,7 +3242,7 @@ async function sincronizarMapa() {
     if (!completo) return;
     /* La distancia real se calcula de fondo (queda en caché) para que el
        precio del siguiente paso ya salga con ella. */
-    const r = await rutaMulti(pts);
+    const r = await rutaMulti(pts, { trafico: true });
     if (!vigente() || !r || !r.km) return;
     S.km = r.km; S.dur = r.min;
     mapa.etiquetarViaje(S.origen, S.destino, null, { km: r.km, min: r.min });
@@ -3189,7 +3250,7 @@ async function sincronizarMapa() {
   }
   mapa.etiquetarViaje(S.origen, S.destino, null, { km: S.km, min: S.dur });
   mapa.encuadrar(pts);
-  const r = await mapa.rutaVarias(pts);
+  const r = await mapa.rutaVarias(pts, { trafico: true });
   if (!vigente()) return;
   if (r && r.km) {
     const cambio = r.km !== S.km;
@@ -4100,7 +4161,13 @@ function pasoForm(sh) {
     S.ultimoPunto = S.origen;
     recalcular();
   };
-  $('#p-seguir').onclick = () => {
+  $('#p-seguir').onclick = async () => {
+    /* La tarifa sale de la ruta de Google con tráfico: casi siempre ya
+       llegó (se pide al poner los puntos); si no, se espera un momento. */
+    const b = $('#p-seguir');
+    if (b) { b.disabled = true; b.textContent = 'Calculando ruta...'; }
+    const r = await rutaMulti(puntosPedido(), { trafico: true });
+    if (r && r.km) { S.km = r.km; S.dur = r.min; }
     if (S.tipo === 'paquete') S.pasoEnvio = 'tamano';
     S.paso = 'detalles'; render();
   };
@@ -6228,7 +6295,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.6', build: 16 };
+const VERSION_APP = { nombre: '1.6.7', build: 17 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
