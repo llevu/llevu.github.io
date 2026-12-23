@@ -842,6 +842,9 @@ const capaBase = (opc = {}) => {
       GT.capas.add(capa);
       if (m) { logo = new LogoGoogle().addTo(m); GT.pedirCopia(m); }
     });
+    /* teselas ya bajadas en esta apertura (el navegador las guarda 24 h) */
+    capa.vistas = new Set();
+    capa.on('tileload', e => { if (e.coords) capa.vistas.add(e.coords.z + ':' + e.coords.x + ':' + e.coords.y); });
     capa.on('remove', () => {
       GT.capas.delete(capa);
       if (logo) logo.remove();
@@ -1020,6 +1023,11 @@ const mapa = {
        centra la recogida: así las primeras teselas se bajan una sola vez */
     }).setView([S.pos.lat, S.pos.lng], S.modo === 'conductor' ? 15 : 16);
     this.m.attributionControl.setPrefix(false);
+    if (S.modo === 'pasajero' && !GT.apagado) {
+      const t = this.m.getSize(), e = this.encuadreBarato(L.latLngBounds([S.pos.lat, S.pos.lng], [S.pos.lat, S.pos.lng]),
+        { paddingTopLeft: [Math.round(t.x * .35), Math.round(t.y * .35) + 20], paddingBottomRight: [Math.round(t.x * .35), Math.round(t.y * .35) - 20], zoom: 16 });
+      if (e) this.m.setView(e.centro, 16, { animate: false });
+    }
     /* Teselas de Google en pausa (fallaron hace poco en este teléfono): plan B */
     if (GT.apagado && CFG.GMAPS_KEY) GMAPS.cargar();
     this.pintarTeselas();
@@ -1072,10 +1080,11 @@ const mapa = {
     const clave = claveCapa();
     if (this.capa && clave === this.claveCapa) return;
     this.claveCapa = clave;
-    /* keepBuffer guarda más teselas alrededor, así al arrastrar ya están
-       cargadas; updateWhenIdle:false las pide mientras el dedo se mueve. */
+    /* keepBuffer conserva las teselas ya bajadas; updateWhenIdle:true pide
+       las nuevas solo donde el mapa se detiene, no todas las del camino
+       (cada una se cobra). */
     const nueva = capaBase({
-      keepBuffer: 6, updateWhenIdle: false, updateWhenZooming: false,
+      keepBuffer: 6, updateWhenIdle: true, updateWhenZooming: false,
       detectRetina: false,
       attribution: S.modo === 'conductor' || esOscuro() ? '&copy; OpenStreetMap &copy; CARTO' : '&copy; OpenStreetMap'
     }).addTo(this.m);
@@ -1109,14 +1118,16 @@ const mapa = {
      mas mapa. */
   reencuadrar() {
     if (!this.m) return;
-    this.m.invalidateSize({ pan: false });
-    if (this.aMano) return;          // el usuario movió el mapa: se respeta
+    /* el usuario movió el mapa o está eligiendo un punto: se respeta */
+    if (S.eligiendo) { this.m.invalidateSize({ animate: false }); return; }   // conserva el centro: es la mira
+    if (this.aMano) { this.m.invalidateSize({ pan: false }); return; }
     this.reencuadrarPuntos();
+    this.m.invalidateSize({ pan: false });   // por si no había nada que encuadrar
   },
   reencuadrarPuntos() {
     if (!this.m || S.eligiendo) return;   // eligiendo un punto: el mapa es del usuario
     const foco = focoPedido();
-    if (foco) { this.m.setView([foco.lat, foco.lng], Math.max(this.m.getZoom(), 15), { animate: false }); return; }
+    if (foco) { this.enfocar(foco, 16, false); return; }
     try {
       if (this.capasDidi && this.capasDidi.length) {
         /* El carro del conductor vive fuera de capasDidi (no se borra al
@@ -1330,15 +1341,74 @@ const mapa = {
        encuadraba la ruta en un mapa más grande del que hay y los puntos
        quedaban fuera de la pantalla. Por eso se vuelve a medir antes de
        encuadrar. Este era el motivo de que el mapa saliera "vacío". */
-    this.m.invalidateSize({ pan: false });
+    const cambio = this.medir();
     const m = this.margen();
     /* La barra de arriba ("Llevu", en línea, encendido) ahora flota sobre
        el mapa en vez de empujarlo hacia abajo, así que hay que dejarle
        ese espacio libre a mano o los rótulos de recogida/destino se
        meten debajo de sus botones. */
-    this.m.fitBounds(bounds, {
-      paddingTopLeft: [m.h, m.v + 40], paddingBottomRight: [m.h, m.v], maxZoom: 16.5, animate: true
-    });
+    const op = { paddingTopLeft: [m.h, m.v + 40], paddingBottomRight: [m.h, m.v], maxZoom: 16.5, animate: true };
+    const e = GT.apagado ? null : this.encuadreBarato(bounds, op);
+    if (e) this.m.setView(e.centro, e.zoom, { animate: true });
+    else this.m.fitBounds(bounds, op);
+    if (cambio) this.m.fire('resize').fire('moveend');
+  },
+  /* Un encuadre casi siempre tiene holgura (una ruta norte-sur deja libres
+     los lados). Dentro de ella se busca el centro que pide menos teselas
+     nuevas a Google; a igualdad, el más centrado. También vale quedarse en
+     el zoom actual si es solo un nivel más lejano y no hay que bajar nada. */
+  encuadreBarato(bounds, op) {
+    const m = this.m, capa = this.capa;
+    if ((capa && !capa.deGoogle) || !bounds.isValid()) return null;
+    const tam = m.getSize(), T = 512;
+    if (!tam.x || !tam.y) return null;
+    const a = L.point(op.paddingTopLeft), b = L.point(op.paddingBottomRight);
+    const z = op.zoom || Math.min(16, m.getBoundsZoom(bounds, false, a.add(b)));
+    if (!isFinite(z)) return null;
+    const vistas = (capa && capa.vistas) || new Set();
+    const probar = (zoom, tope) => {
+      const no = m.project(bounds.getNorthWest(), zoom), se = m.project(bounds.getSouthEast(), zoom);
+      /* esquina superior izquierda de la pantalla: rango que deja todo dentro */
+      const min = se.add(b).subtract(tam), max = no.subtract(a), medio = min.add(max).divideBy(2);
+      if (max.x < min.x - 1 || max.y < min.y - 1) return null;
+      let mejor = null;
+      for (let i = -4; i <= 4; i++) for (let k = -4; k <= 4; k++) {
+        const e = L.point(medio.x + (max.x - min.x) * i / 10, medio.y + (max.y - min.y) * k / 10);
+        let faltan = 0;
+        for (let x = Math.floor(e.x / T); x <= Math.floor((e.x + tam.x) / T); x++)
+          for (let y = Math.floor(e.y / T); y <= Math.floor((e.y + tam.y) / T); y++)
+            if (!vistas.has(zoom + ':' + x + ':' + y)) faltan++;
+        const costo = faltan + (Math.abs(i) + Math.abs(k)) / 100;
+        if (!mejor || costo < mejor.costo) mejor = { costo, faltan, zoom, centro: m.unproject(e.add(tam.divideBy(2)), zoom) };
+      }
+      return mejor && mejor.faltan <= tope ? mejor : null;
+    };
+    const ideal = probar(z, Infinity);
+    if (ideal && ideal.faltan && m.getZoom() === z - 1) return probar(z - 1, 0) || ideal;
+    return ideal;
+  },
+  /* Toma el alto actual del mapa sin repintarlo todavía: invalidateSize()
+     pediría antes las teselas del sitio que se está por dejar. */
+  medir() {
+    const antes = this.m.getSize();
+    this.m._sizeChanged = true;
+    return !this.m.getSize().equals(antes);
+  },
+  /* Acerca el mapa a un punto; si ya se ve bien, lo deja donde está: mover
+     un poco el mapa o cambiar de zoom vuelve a pedir teselas. */
+  enfocar(ll, zoom, animate) {
+    const cambio = this.medir();
+    const z = this.m.getZoom(), t = this.m.getSize(), p = this.m.latLngToContainerPoint([ll.lat, ll.lng]);
+    if (z >= zoom && z <= zoom + 1 && p.x > t.x * .2 && p.x < t.x * .8 && p.y > t.y * .3 && p.y < t.y * .75) {
+      if (cambio) this.m.fire('resize').fire('move').fire('moveend');
+      return;
+    }
+    /* El punto puede quedar hasta un 15 % fuera del centro si así entra en
+       menos teselas */
+    const mx = Math.round(t.x * .35), my = Math.round(t.y * .35);
+    const e = GT.apagado ? null : this.encuadreBarato(L.latLngBounds([ll.lat, ll.lng], [ll.lat, ll.lng]),
+      { paddingTopLeft: [mx, my + 20], paddingBottomRight: [mx, my - 20], zoom });
+    this.m.setView(e ? e.centro : [ll.lat, ll.lng], zoom, { animate: !!animate });
   },
   encuadrarRuta(extra) {
     if (!this.linea) return;
@@ -3389,7 +3459,7 @@ async function sincronizarMapa() {
   if (S.paso === 'form' || !completo) {
     mapa.borrarRuta();
     const foco = focoPedido() || S.destino || S.origen;
-    if (foco) mapa.m.setView([foco.lat, foco.lng], 16, { animate: true });
+    if (foco) mapa.enfocar(foco, 16, true);
     if (!completo) return;
     /* La distancia real se calcula de fondo (queda en caché) para que el
        precio del siguiente paso ya salga con ella. */
@@ -3400,8 +3470,11 @@ async function sincronizarMapa() {
     return;
   }
   mapa.etiquetarViaje(S.origen, S.destino, null, { km: S.km, min: S.dur });
-  mapa.encuadrar(pts);
+  /* La ruta casi siempre ya está calculada desde el formulario: se encuadra
+     una vez, con ella. Solo si tarda se muestran antes los puntos. */
+  const tPts = setTimeout(() => { if (vigente()) mapa.encuadrar(pts); }, 700);
   const r = await mapa.rutaVarias(pts, { trafico: true });
+  clearTimeout(tPts);
   if (!vigente()) return;
   if (r && r.km) {
     const cambio = r.km !== S.km;
@@ -3523,9 +3596,17 @@ function abrirSelector(cual, idx, buscado) {
   S.paradaIdx = cual === 'parada' && idx != null ? idx : null;
   const actual = cual === 'origen' ? S.origen : cual === 'parada' ? S.paradas[S.paradaIdx] : S.destino;
   const ref = actual || (cual === 'nuevo' ? S.destino : null) || S.origen || S.pos;
-  mapa.m.setView([ref.lat, ref.lng], 16);
+  /* Punto nuevo: el mapa ya está en la zona de la recogida, no se recarga.
+     Si se corrige uno ya puesto, la mira tiene que caer justo sobre él. */
+  const llevar = actual || !mapa.m.getBounds().contains([ref.lat, ref.lng]) || mapa.m.getZoom() < 15;
   $('#cross').classList.remove('hidden');
   render();
+  /* después de render(): el panel ya tiene su alto y la mira cae en el punto
+     (antes quedaba corrida decenas de metros) */
+  if (llevar) {
+    mapa.medir();
+    mapa.m.setView([ref.lat, ref.lng], actual ? Math.min(17, Math.max(16, mapa.m.getZoom())) : 16, { animate: false });
+  }
   mapa.m.on('moveend', etiquetaPunto);
   etiquetaPunto();
 }
@@ -3654,10 +3735,12 @@ function pintarSelector(sh) {
       if (x.amplio) {
         caja_q.value = ''; $('#sel-borrar').classList.add('hidden');
         S.buscado = ''; pintarRes(null); caja_q.blur();
-        mapa.m.setView([x.lat, x.lng], x.amplio === 'calle' ? 17 : 15);
+        mapa.m.setView([x.lat, x.lng], 16);
         return toast(`${x.nombre}: mueve el mapa hasta el punto exacto y confirma`);
       }
-      mapa.m.setView([x.lat, x.lng], 17);
+      /* sin mover el mapa aquí: el formulario enfoca el punto elegido. Antes
+         se bajaba el mapa dos veces, a zoom 17 y enseguida a 16. */
+      if (cual === 'lugar') mapa.m.setView([x.lat, x.lng], 16);
       fijarPunto(cual, { lat: x.lat, lng: x.lng }, x.nombre || x.texto);
     };
     $$('#sel-res .gm-row').forEach(b => b.onclick = () => elegir(lista[+b.dataset.i]));
@@ -6684,7 +6767,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.9', build: 19 };
+const VERSION_APP = { nombre: '1.7.0', build: 20 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */

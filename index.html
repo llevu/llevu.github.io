@@ -35,7 +35,7 @@
   base-uri 'self';
   object-src 'none';
   form-action 'self';
-  script-src 'self' 'sha256-yqdZqxChti5VveXM4aRFDH9zkVhMZZYB457Qm+PvvcI=' https://telegram.org/js/ https://maps.googleapis.com https://maps.gstatic.com https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/;
+  script-src 'self' 'sha256-v+Cpzk88P46KnXLecwXn5afxxtmfJm7j37HtZEtGaAk=' https://telegram.org/js/ https://maps.googleapis.com https://maps.gstatic.com https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/;
   style-src 'self' 'unsafe-inline';
   font-src 'self' data:;
   img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.cartocdn.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.supabase.co;
@@ -171,10 +171,11 @@ window.LLEVU_GMAPS_KEY = 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4';
         { featureType: 'transit', stylers: [{ visibility: 'off' }] }
       ]
     },
-    /* Mapa del conductor (1.6.9): teselas grandes. Google cobra por imagen,
-       no por tamaño: una de estas cubre lo que cuatro de las normales, igual
-       de nítida, con letras más grandes y menos calles chicas rotuladas. */
-    grande: function (v) { return v.indexOf('conductor') === 0; },
+    /* Teselas grandes (conductor 1.6.9, pasajero 1.7.0): Google cobra por
+       imagen, no por tamaño. Una de estas cubre lo que cuatro de las
+       normales, igual de nítida, con letras más grandes y menos calles
+       chicas rotuladas. */
+    grande: function () { return true; },
     clave: function (v) { return 'ruta:gt:' + v + (T.grande(v) ? '@g' : '@') + (DPR2 ? '2x' : '1x'); },
     /* Si Google dejó de entregar teselas (tope diario, API apagada), unas
        horas se usa el plan B sin volver a intentar en cada apertura */
@@ -1204,6 +1205,6 @@ html[data-tema="oscuro"] .candado{background:#2A2214;border-color:#5A4521}
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app/llevu.18c5917940.js"></script>
+<script src="app/llevu.178631fad0.js"></script>
 </body>
 </html>
