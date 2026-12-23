@@ -35,7 +35,7 @@
   base-uri 'self';
   object-src 'none';
   form-action 'self';
-  script-src 'self' 'sha256-v+Cpzk88P46KnXLecwXn5afxxtmfJm7j37HtZEtGaAk=' https://telegram.org/js/ https://maps.googleapis.com https://maps.gstatic.com https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/;
+  script-src 'self' 'sha256-qiJH+QneFMhgwH3NcFHSek4mOhO6UV/uRIV/LfjEv5g=' https://telegram.org/js/ https://maps.googleapis.com https://maps.gstatic.com https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/;
   style-src 'self' 'unsafe-inline';
   font-src 'self' data:;
   img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.cartocdn.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.supabase.co;
@@ -217,7 +217,11 @@ window.LLEVU_GMAPS_KEY = 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4';
   };
   T.estilos['conductor-oscuro'] = T.estilos.oscuro.concat({ featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] });
   T.variante = function (oscuro, conductor) { return conductor ? (oscuro ? 'conductor-oscuro' : 'conductor') : (oscuro ? 'oscuro' : 'pasajero'); };
-  if (window.LLEVU_GMAPS_KEY && (pc || tg) && !T.apagadas())
+  /* APK 1.8.0 o posterior: mapa nativo de Google, sin costo. No hacen falta
+     teselas (si el nativo falla, se piden entonces). */
+  var nativo = false;
+  try { nativo = !!(window.LlevuMapa && window.LlevuMapa.disponible()); } catch (e) {}
+  if (window.LLEVU_GMAPS_KEY && (pc || tg) && !nativo && !T.apagadas())
     T.pedir(T.variante(oscuro, !!pc && pc.rol === 'conductor')).catch(function () {});
 
   /* 7. La librería completa de Google Maps queda solo de plan B, por si las
@@ -420,6 +424,17 @@ textarea.input{resize:none;min-height:60px}
 #mapwrap{flex:1;position:relative;overflow:hidden;min-height:120px}
 #map{position:absolute;inset:0;background:var(--mapabg)}
 .leaflet-container{background:var(--mapabg);font-family:Inter}
+/* APK con mapa nativo: la página se vuelve transparente donde va el mapa */
+html.nativo,html.nativo body,html.nativo #shell,html.nativo .app,html.nativo #map,html.nativo #map.leaflet-container{background:transparent}
+html.nativo #map .leaflet-control-attribution,html.nativo-sec #map2 .leaflet-control-attribution{display:none}
+/* "Recorrido": el mapa de atrás se ve por el hueco de su recuadro. El fondo
+   de la ventana lo pinta la sombra de ese recuadro. */
+html.nativo-sec #app{visibility:hidden}
+html.nativo-sec .modal{background:transparent;backdrop-filter:none}
+html.nativo-sec .modal .box{background:transparent;isolation:isolate;box-shadow:0 0 0 200vmax rgba(13,27,46,.45)}
+html.nativo-sec .modal .mapabox,html.nativo-sec #map2,html.nativo-sec #map2.leaflet-container{background:transparent}
+html.nativo-sec .modal .mapabox{overflow:visible}
+html.nativo-sec .modal .mapabox::before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;box-shadow:0 0 0 300vmax var(--bg);pointer-events:none}
 /* Google exige mostrar su "©" (si se tapa puede suspender la clave del
    mapa): queda sin recuadro, chico y pegado a la esquina. */
 .leaflet-control-attribution{background:transparent!important;color:var(--muted)!important;font-size:8px;line-height:1.2;padding:0 4px 1px!important;opacity:.8}
@@ -1205,6 +1220,6 @@ html[data-tema="oscuro"] .candado{background:#2A2214;border-color:#5A4521}
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app/llevu.d1f9f7801c.js"></script>
+<script src="app/llevu.e12f791a8f.js"></script>
 </body>
 </html>

@@ -466,7 +466,7 @@ function modal(html) {
 function cerrarModal() {
   const fin = alCerrarModal;
   alCerrarModal = null;
-  if (mapaSec) { try { mapaSec.remove(); } catch (e) {} mapaSec = null; }
+  if (mapaSec) { try { mapaSec.remove(); } catch (e) {} mapaSec = null; document.documentElement.classList.remove('nativo-sec'); }
   limpiarSupSubs();
   S.ticket = null; S.supMsgs = [];
   $('#modal').classList.add('hidden');
@@ -828,6 +828,108 @@ const GMAPS = {
     seguir();
   }
 };
+/* ---- Mapa nativo (solo en el APK) ----
+   El mapa de Google propio de Android es gratis y sin límite; las teselas se
+   cobran por imagen. Va detrás de la página (MapaNativo.kt): Leaflet sigue
+   atendiendo los dedos y dibujando rutas y marcadores, y esta "capa" solo
+   deja transparente la zona del mapa y le manda la cámara. Si en unos
+   segundos no carga (sin permiso en la clave, sin servicios de Google), se
+   vuelve a las teselas. */
+const NATIVO = {
+  api: window.LlevuMapa || null,
+  apagado: false, cargado: false, capa: null, reloj: null,
+  hay() {
+    if (this.si === undefined) { try { this.si = !!(this.api && this.api.disponible()); } catch (e) { this.si = false; } }
+    return this.si && !this.apagado;
+  },
+  /* La página solo es transparente mientras el mapa está a la vista */
+  mostrar(si) {
+    document.documentElement.classList.toggle('nativo', si);
+    /* si se rindió por lento sigue cargando detrás, para poder volver a él */
+    try { this.api.visible(si || (this.apagado && !this.cargado)); } catch (e) {}
+  },
+  tomar(capa) { this.capa = capa; capa.seVe = undefined; capa.mover(); },
+  vigilar() {
+    clearTimeout(this.reloj);
+    if (this.cargado) return;
+    let con = 0;                         // segundos con internet y mapa a la vista
+    const paso = () => {
+      try { if (this.api.cargado()) return this.alCargar(); } catch (e) {}
+      if (!this.capa) return;
+      if (navigator.onLine !== false && !document.hidden && document.documentElement.classList.contains('nativo')) con++;
+      if (con >= (this.funciono() ? 90 : 30)) return this.fallar();
+      this.reloj = setTimeout(paso, 1000);
+    };
+    this.reloj = setTimeout(paso, 1000);
+  },
+  /* Google avisa cuando terminó de dibujar todo: con internet lento tarda.
+     Donde ya funcionó una vez se le tiene mucha más paciencia, porque el
+     respaldo sí se cobra. */
+  funciono() { try { return localStorage.getItem('ruta:nativo') === '1'; } catch (e) { return false; } },
+  alCargar() {
+    if (this.cargado) return;
+    this.cargado = true;
+    clearTimeout(this.reloj);
+    guardarLocal('nativo', 1);
+    if (this.apagado) { this.apagado = false; if (mapa.m) mapa.pintarTeselas(); }   // llegó tarde: se vuelve a él
+  },
+  fallar() {
+    if (this.apagado) return;
+    console.warn('[Llevu] el mapa nativo no cargó: se usan teselas');
+    this.apagado = true;
+    const c = this.capa;
+    if (mapaSec && c && c._map === mapaSec) {   // "Recorrido" abierto
+      const cambiar = () => { if (mapaSec && c._map === mapaSec) { c.remove(); document.documentElement.classList.remove('nativo-sec'); capaBase().addTo(mapaSec); } };
+      TES.pedir(GT.variante()).then(cambiar, cambiar);
+    }
+    if (mapa.m) mapa.pintarTeselas();
+  }
+};
+window.__mapaNativo = que => { if (que === 'listo') NATIVO.alCargar(); };
+const CapaNativa = L.Layer.extend({
+  esNativa: true,
+  onAdd(m) {
+    if (!NATIVO.capa || m !== mapa.m) NATIVO.capa = this;
+    const est = ESTILOS_G[GT.variante()] || [];
+    try { NATIVO.api.estilo(est.length ? JSON.stringify(est) : ''); } catch (e) {}
+    this.vista = () => {
+      if (NATIVO.capa !== this) return null;   // el mapa lo está usando otra ventana
+      const c = m.getContainer().getBoundingClientRect();
+      const si = c.width > 0 && c.height > 0;
+      if (si !== this.seVe) { this.seVe = si; NATIVO.mostrar(si); if (si) NATIVO.vigilar(); }
+      return si ? c : null;
+    };
+    this.enviar = (centro, zoom, ms) => {
+      const c = this.vista(); if (!c) return;
+      try {
+        NATIVO.api.camara(centro.lat, centro.lng, zoom, c.left, c.top, c.width, c.height, ms || 0);
+      } catch (e) {}
+    };
+    this.mover = () => { if (!this.animando) this.enviar(m.getCenter(), m.getZoom()); };
+    /* Leaflet anima el zoom con CSS (250 ms) y avisa el destino al empezar */
+    this.animar = e => {
+      this.animando = true; clearTimeout(this.tAnim);
+      this.enviar(e.center, e.zoom, 250);
+      this.tAnim = setTimeout(() => { this.animando = false; this.mover(); }, 270);
+    };
+    m.on('move zoom moveend zoomend resize viewreset', this.mover);
+    m.on('zoomanim', this.animar);
+    if (window.ResizeObserver) { this.obs = new ResizeObserver(() => { this.vista(); this.mover(); }); this.obs.observe(m.getContainer()); }
+    this.mover();
+  },
+  onRemove(m) {
+    m.off('move zoom moveend zoomend resize viewreset', this.mover);
+    m.off('zoomanim', this.animar);
+    if (this.obs) this.obs.disconnect();
+    clearTimeout(this.tAnim); clearTimeout(NATIVO.reloj);
+    if (NATIVO.capa !== this) return;
+    NATIVO.capa = null; NATIVO.mostrar(false);
+    /* al cerrar "Recorrido" el mapa vuelve al principal */
+    if (m !== mapa.m && mapa.capa && mapa.capa.esNativa) NATIVO.tomar(mapa.capa);
+  },
+  bringToBack() { return this; }
+});
+
 /* Capa base de cualquier mapa: teselas de Google si hay sesión; si no, la
    librería de Google (plan B) si está lista; si no, OpenStreetMap/CARTO. */
 const capaBase = (opc = {}) => {
@@ -859,6 +961,7 @@ const capaBase = (opc = {}) => {
    cada capa nueva vuelve a pedir todas sus teselas. */
 const claveCapa = () => {
   const v = GT.variante(), s = GT.sesion(v);
+  if (NATIVO.hay()) return 'n:' + v;
   return s ? 'g:' + s.session : GMAPS.listo() ? 'm:' + v : 't:' + TILES();
 };
 const AZUL   = () => esOscuro() ? '#5C9BFF' : '#0A5AFF';
@@ -1023,13 +1126,13 @@ const mapa = {
        centra la recogida: así las primeras teselas se bajan una sola vez */
     }).setView([S.pos.lat, S.pos.lng], S.modo === 'conductor' ? 15 : 16);
     this.m.attributionControl.setPrefix(false);
-    if (S.modo === 'pasajero' && !GT.apagado) {
+    if (S.modo === 'pasajero' && !GT.apagado && !NATIVO.hay()) {
       const t = this.m.getSize(), e = this.encuadreBarato(L.latLngBounds([S.pos.lat, S.pos.lng], [S.pos.lat, S.pos.lng]),
         { paddingTopLeft: [Math.round(t.x * .35), Math.round(t.y * .35) + 20], paddingBottomRight: [Math.round(t.x * .35), Math.round(t.y * .35) - 20], zoom: 16 });
       if (e) this.m.setView(e.centro, 16, { animate: false });
     }
     /* Teselas de Google en pausa (fallaron hace poco en este teléfono): plan B */
-    if (GT.apagado && CFG.GMAPS_KEY) GMAPS.cargar();
+    if (GT.apagado && CFG.GMAPS_KEY && !NATIVO.hay()) GMAPS.cargar();
     this.pintarTeselas();
     setTimeout(() => this.m.invalidateSize(), 250);
     this.vigilarTamano();
@@ -1062,7 +1165,7 @@ const mapa = {
   pintarTeselas() {
     if (!this.m) return;
     const v = GT.variante();
-    if (!GT.apagado && !TES.leer(v)) {
+    if (!NATIVO.hay() && !GT.apagado && !TES.leer(v)) {
       /* Falta la sesión de teselas de este estilo: se pide (casi siempre ya
          viene en camino desde el <head>). Mientras tanto se queda la capa
          que haya; si no hay ninguna, se espera hasta 2,5 s antes de poner
@@ -1083,14 +1186,15 @@ const mapa = {
     /* keepBuffer conserva las teselas ya bajadas; updateWhenIdle:true pide
        las nuevas solo donde el mapa se detiene, no todas las del camino
        (cada una se cobra). */
-    const nueva = capaBase({
+    const nueva = NATIVO.hay() ? new CapaNativa().addTo(this.m) : capaBase({
       keepBuffer: 6, updateWhenIdle: true, updateWhenZooming: false,
       detectRetina: false,
       attribution: S.modo === 'conductor' || esOscuro() ? '&copy; OpenStreetMap &copy; CARTO' : '&copy; OpenStreetMap'
     }).addTo(this.m);
     let fallos = 0, cargo = false;
     nueva.on('tileload', () => { cargo = true; });
-    if (nueva.deGoogle) {
+    if (nueva.esNativa) { /* tiene su propia vigilancia */ }
+    else if (nueva.deGoogle) {
       /* Si Google no entrega ninguna tesela (tope diario, clave restringida
          a otra API, API apagada), plan B por unas horas. */
       nueva.on('tileerror', () => {
@@ -1108,6 +1212,7 @@ const mapa = {
       });
     }
     if (this.capa) this.m.removeLayer(this.capa);
+    if (nueva.esNativa && !(mapaSec && NATIVO.capa && NATIVO.capa._map === mapaSec)) NATIVO.tomar(nueva);
     this.capa = nueva;
     nueva.bringToBack();
     if (this.linea) this.dibujarLinea(this.linea.getLatLngs());
@@ -1348,7 +1453,7 @@ const mapa = {
        ese espacio libre a mano o los rótulos de recogida/destino se
        meten debajo de sus botones. */
     const op = { paddingTopLeft: [m.h, m.v + 40], paddingBottomRight: [m.h, m.v], maxZoom: 16.5, animate: true };
-    const e = GT.apagado ? null : this.encuadreBarato(bounds, op);
+    const e = GT.apagado || NATIVO.hay() ? null : this.encuadreBarato(bounds, op);
     if (e) this.m.setView(e.centro, e.zoom, { animate: true });
     else this.m.fitBounds(bounds, op);
     if (cambio) this.m.fire('resize').fire('moveend');
@@ -1406,7 +1511,7 @@ const mapa = {
     /* El punto puede quedar hasta un 15 % fuera del centro si así entra en
        menos teselas */
     const mx = Math.round(t.x * .35), my = Math.round(t.y * .35);
-    const e = GT.apagado ? null : this.encuadreBarato(L.latLngBounds([ll.lat, ll.lng], [ll.lat, ll.lng]),
+    const e = GT.apagado || NATIVO.hay() ? null : this.encuadreBarato(L.latLngBounds([ll.lat, ll.lng], [ll.lat, ll.lng]),
       { paddingTopLeft: [mx, my + 20], paddingBottomRight: [mx, my - 20], zoom });
     this.m.setView(e ? e.centro : [ll.lat, ll.lng], zoom, { animate: !!animate });
   },
@@ -5896,7 +6001,18 @@ function modalRecorrido(s, conAcciones = false) {
     if (!$('#map2')) return;
     mapaSec = L.map('map2', { zoomControl: false }).setView([A.lat, A.lng], 14);
     mapaSec.attributionControl.setPrefix(false);
-    capaBase().addTo(mapaSec);
+    if (NATIVO.hay()) {
+      document.documentElement.classList.add('nativo-sec');
+      new CapaNativa().addTo(mapaSec);
+      /* la ventana se desplaza con el dedo: el mapa de atrás la sigue */
+      const caja = $('#map2').closest('.box'), sec = mapaSec;
+      if (caja) caja.addEventListener('scroll', () => { if (mapaSec === sec) sec.fire('move'); }, { passive: true });
+    } else {
+      if (enApp() && !GT.apagado && !TES.leer(GT.variante()))
+        await Promise.race([TES.pedir(GT.variante()).catch(() => {}), new Promise(ok => setTimeout(ok, 2500))]);
+      if (!mapaSec) return;
+      capaBase().addTo(mapaSec);
+    }
     const ico = (h, t = 22) => L.divIcon({ className: 'mk', html: h, iconSize: [t, t], iconAnchor: [t / 2, t / 2] });
     const capas = [];
 
@@ -6796,7 +6912,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.7.1', build: 21 };
+const VERSION_APP = { nombre: '1.8.0', build: 22 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
