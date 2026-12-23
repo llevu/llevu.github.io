@@ -347,6 +347,7 @@ textarea.input{resize:none;min-height:60px}
 .btn.full{width:100%}
 .btn.google{background:#fff;color:#1F2937;border-color:var(--line2)}
 .btn+.btn{margin-top:8px}
+.row>.btn+.btn{margin-top:0}
 
 .segmented{display:flex;background:var(--panel2);border:1.5px solid var(--line);border-radius:14px;padding:4px;gap:4px}
 .segmented button{flex:1;padding:8px 6px;border-radius:10px;color:var(--muted);font-size:14px;font-weight:500;transition:.15s}
@@ -379,12 +380,15 @@ textarea.input{resize:none;min-height:60px}
    sobre cualquier zona del mapa. */
 .topbar{
   position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:var(--s2);
-  background:transparent;padding:8px var(--s3);padding-top:calc(8px + var(--sat));
+  background:transparent;padding:4px 5px;padding-top:calc(4px + var(--sat));
   border-bottom:0;z-index:650;pointer-events:none
 }
 .topbar .grow{flex:1}
 .topbar>*{pointer-events:auto}
-.topbar .brand{background:var(--bg);padding:7px 12px;border-radius:14px;box-shadow:var(--sombra)}
+.topbar .brand{background:var(--bg);padding:4px 7px;border-radius:12px;box-shadow:var(--sombra);font-size:16.5px;gap:6px}
+.topbar .brand i{width:20px;height:20px;border-radius:7px}
+.topbar .brand i::after{inset:5px 5px auto auto;width:8px;height:8px}
+.topbar .avatar{width:32px;height:32px;box-shadow:var(--sombra)}
 .iconbtn{
   width:35px;height:35px;border-radius:11px;background:var(--panel2);border:1.5px solid var(--line);
   display:grid;place-items:center;color:var(--muted);flex:none;position:relative;transition:.15s
@@ -408,7 +412,9 @@ textarea.input{resize:none;min-height:60px}
 #mapwrap{flex:1;position:relative;overflow:hidden;min-height:120px}
 #map{position:absolute;inset:0;background:var(--mapabg)}
 .leaflet-container{background:var(--mapabg);font-family:Inter}
-.leaflet-control-attribution{background:var(--velo)!important;color:var(--dim)!important;font-size:10px}
+/* Google exige mostrar su "©" (si se tapa puede suspender la clave del
+   mapa): queda sin recuadro, chico y pegado a la esquina. */
+.leaflet-control-attribution{background:transparent!important;color:var(--muted)!important;font-size:8px;line-height:1.2;padding:0 4px 1px!important;opacity:.8}
 .leaflet-control-attribution a{color:var(--muted)!important}
 /* Los créditos del mapa se ven, pero no se pueden tocar: un toque sin querer
    sacaba al usuario de la app hacia la página de Leaflet o de OpenStreetMap. */
@@ -665,8 +671,8 @@ textarea.input{resize:none;min-height:60px}
 .diag .s{font-size:12.5px;color:var(--muted)}
 
 #toasts{position:fixed;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);z-index:2000;display:flex;flex-direction:column;gap:8px;width:min(460px,92vw)}
-.toast{background:var(--text);color:#fff;border-radius:13px;padding:12px 15px;font-size:14px;box-shadow:0 10px 28px rgba(13,45,110,.28);animation:drop .2s ease}
-.toast.bad{background:var(--bad)}
+.toast{background:var(--text);color:var(--bg);border-radius:13px;padding:12px 15px;font-size:14px;box-shadow:0 10px 28px rgba(13,45,110,.28);animation:drop .2s ease}
+.toast.bad{background:var(--bad);color:#fff}
 @keyframes drop{from{opacity:0;transform:translateY(-10px)}}
 .modal{position:fixed;inset:0;background:rgba(13,27,46,.45);z-index:1500;display:grid;place-items:end center;backdrop-filter:blur(3px)}
 .modal .box{background:var(--bg);border-radius:24px 24px 0 0;padding:16px 14px calc(20px + var(--sab));width:min(520px,100%);max-height:90dvh;overflow-y:auto}
@@ -837,12 +843,11 @@ textarea.input{resize:none;min-height:60px}
 
 /* ---------- pedido compacto (1.6.4) ----------
    Menos alto el panel del pedido = más mapa a la vista: pestañas más
-   finas, saludo más chico, cada punto en dos líneas (rótulo y dirección)
+   finas, sin saludo (1.6.8), cada punto en dos líneas (rótulo y dirección)
    sin el "Toca para cambiar", y "Agregar otro destino" dentro de la
    tarjeta en vez de un botón aparte. */
 .form-pedido .segmented{margin-bottom:var(--s2);padding:3px}
 .form-pedido .segmented button{padding:6px}
-.form-pedido h2.saludo{font-size:16.5px;margin:0 0 var(--s2)}
 .form-pedido .chips{margin-bottom:6px}
 .form-pedido #p-seguir{margin-top:10px}
 .card.ruta-pedido{padding:0 12px;display:flex;align-items:center;gap:8px}
@@ -857,6 +862,15 @@ textarea.input{resize:none;min-height:60px}
 .sel-punto .iconbtn{width:34px;height:34px;color:var(--azul-2)}
 .resumen-linea{display:flex;align-items:center;gap:8px;margin-top:var(--s2);padding:0 2px;font-size:13px;color:var(--muted)}
 .resumen-linea>.ic{color:var(--azul);flex:none}
+
+/* ---------- cupón ---------- */
+.cupon{display:flex;gap:8px;align-items:center;margin-top:10px}
+.cupon .input{flex:1;min-width:0;padding:9px 12px;text-transform:uppercase}
+.cupon .input::placeholder{text-transform:none}
+.cupon .btn{flex:none;margin:0}
+.cupon-linea{display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.35;
+  background:var(--azul-suave);border:1px solid var(--azul-borde);color:var(--azul-2)}
+.cupon-linea .grow{flex:1;min-width:0}
 
 /* ---------- servicios en curso ---------- */
 .pedido{display:flex;gap:11px;align-items:center;width:100%;text-align:left;padding:11px 0;border-bottom:1px solid var(--line)}
@@ -1183,6 +1197,6 @@ html[data-tema="oscuro"] .candado{background:#2A2214;border-color:#5A4521}
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app/llevu.7e95f78c4c.js"></script>
+<script src="app/llevu.476522a800.js"></script>
 </body>
 </html>

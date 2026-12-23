@@ -686,6 +686,7 @@ const S = {
   paradas: [], paradaIdx: null, ultimoPunto: null,
   solicitud: null, ofertas: [], mensajes: [], historial: [],
   enLinea: false, pos: posGuardada() || { lat: -0.1807, lng: -78.4678 },
+  cupon: null, cuponInfo: undefined, cupones: {},
   cercanas: [], cercanaIdx: 0, ofertaEnviada: null, eligiendo: null, subs: [],
   leidos: 0, siguiente: null, avisoProx: false, avisoLlegada: false, watchId: null,
   auto: true,
@@ -1017,7 +1018,7 @@ const mapa = {
     /* Abre donde estuvo la última vez (o en Quito) y al zoom con que render()
        centra la recogida: así las primeras teselas se bajan una sola vez */
     }).setView([S.pos.lat, S.pos.lng], S.modo === 'conductor' ? 15 : 16);
-    this.m.attributionControl.setPrefix('Leaflet');
+    this.m.attributionControl.setPrefix(false);
     /* Teselas de Google en pausa (fallaron hace poco en este teléfono): plan B */
     if (GT.apagado && CFG.GMAPS_KEY) GMAPS.cargar();
     this.pintarTeselas();
@@ -1318,7 +1319,7 @@ const mapa = {
     const w = this.m ? this.m.getSize().x : 360;
     return {
       v: Math.max(26, Math.min(60, Math.round(h * .16))),
-      h: Math.max(26, Math.min(60, Math.round(w * .12)))
+      h: Math.max(30, Math.min(84, Math.round(w * .205)))   // cabe media etiqueta "Destino: 21 min (4.9 km)"
     };
   },
   ajustar(bounds) {
@@ -1335,7 +1336,7 @@ const mapa = {
        ese espacio libre a mano o los rótulos de recogida/destino se
        meten debajo de sus botones. */
     this.m.fitBounds(bounds, {
-      paddingTopLeft: [m.h, m.v + 46], paddingBottomRight: [m.h, m.v], maxZoom: 16.5, animate: true
+      paddingTopLeft: [m.h, m.v + 40], paddingBottomRight: [m.h, m.v], maxZoom: 16.5, animate: true
     });
   },
   encuadrarRuta(extra) {
@@ -1455,15 +1456,96 @@ const EN_QUITO = (lat, lng) => lat >= -0.55 && lat <= 0.15 && lng >= -78.75 && l
 const EN_ECUADOR = (lat, lng) =>
   lat >= LIM_EC.sur && lat <= LIM_EC.norte && lng >= LIM_EC.oeste && lng <= LIM_EC.este;
 
-/* Búsqueda de lugares. Primero la Edge Function buscar-lugares, que
-   consulta Google Places y por eso entiende nombres de negocios
-   ("byd paseo"); si no responde, geocodificación de OpenStreetMap.
-   Todo se filtra a Ecuador y se ordena poniendo Quito primero y luego
-   lo más cercano a quien busca. */
+/* Búsqueda de lugares (desde 1.6.8, directo a Google desde el teléfono):
+     1. Autocompletado de Google Places: entiende intersecciones ("brasil y
+        azkunaga"), negocios, barrios y nombres mal escritos. No trae la
+        ubicación: se pide solo la del lugar elegido (ubicarSugerencia).
+     2. Geocodificación de Google, si el autocompletado no encuentra nada.
+     3. OpenStreetMap, si Google falla.
+   Antes pasaba por la Edge Function buscar-lugares: su clave de Google se
+   quedó sin facturación, respondía error 500 y todo caía a OpenStreetMap,
+   que no sabe de intersecciones.
+   Todas las letras de una misma búsqueda y la ubicación elegida van con la
+   misma sesión (token): así Google las cobra como una sola. */
+const LUGARES_G = { sesion: null, pausa: 0, cache: new Map() };
+const nuevoToken = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+  : 'llevu-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+async function pedirJson(url, opc = {}, ms = 6000) {
+  const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { ...opc, signal: ctl.signal });
+    if (!r.ok) { const e = new Error('HTTP ' + r.status); e.estado = r.status; throw e; }
+    return await r.json();
+  } finally { clearTimeout(reloj); }
+}
+const conGoogle = () => !!CFG.GMAPS_KEY && Date.now() >= LUGARES_G.pausa;
+/* Clave sin permiso para Places o tope diario: 10 minutos con OpenStreetMap */
+function fallaGoogle(e) {
+  if (e && (e.estado === 403 || e.estado === 429)) LUGARES_G.pausa = Date.now() + 10 * 60e3;
+  console.warn('[Llevu] búsqueda de Google:', e && e.message);
+}
+/* Una calle o un barrio no son un punto: al elegirlos se pide afinar en el mapa */
+const amplitud = tipos => (tipos || []).includes('route') ? 'calle'
+  : (tipos || []).some(t => /^(neighborhood|locality|political|sublocality|administrative_area)/.test(t)) ? 'zona' : '';
+
+async function sugerirGoogle(q, cerca) {
+  if (!LUGARES_G.sesion) LUGARES_G.sesion = nuevoToken();
+  const centro = { latitude: cerca.lat, longitude: cerca.lng };
+  const j = await pedirJson('https://places.googleapis.com/v1/places:autocomplete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': CFG.GMAPS_KEY },
+    body: JSON.stringify({
+      input: q.slice(0, 120), sessionToken: LUGARES_G.sesion, languageCode: 'es', regionCode: 'EC',
+      includedRegionCodes: ['ec'], origin: centro,
+      locationBias: { circle: { center: centro, radius: 30000 } }
+    })
+  });
+  const lista = ((j && j.suggestions) || []).map(x => x.placePrediction).filter(Boolean).map(p => {
+    const f = p.structuredFormat || {};
+    return {
+      nombre: ((f.mainText && f.mainText.text) || (p.text && p.text.text) || 'Lugar').replace(/ & /g, ' y '),
+      texto: (f.secondaryText && f.secondaryText.text) || '',
+      place_id: p.placeId, amplio: amplitud(p.types),
+      km: p.distanceMeters != null ? +(p.distanceMeters / 1000).toFixed(1) : null
+    };
+  });
+  /* Se respeta el orden de Google; lo que está en otra ciudad va al final */
+  const lejos = x => x.km != null && x.km > 60;
+  return [...lista.filter(x => !lejos(x)), ...lista.filter(lejos)].slice(0, 6);
+}
+/* Ubicación del lugar elegido; cierra la sesión de búsqueda */
+async function ubicarSugerencia(x) {
+  const t = LUGARES_G.sesion; LUGARES_G.sesion = null;
+  try {
+    const j = await pedirJson('https://places.googleapis.com/v1/places/' + encodeURIComponent(x.place_id)
+      + (t ? '?sessionToken=' + encodeURIComponent(t) : ''),
+      { headers: { 'X-Goog-Api-Key': CFG.GMAPS_KEY, 'X-Goog-FieldMask': 'location' } });
+    const l = j && j.location;
+    if (l && EN_ECUADOR(l.latitude, l.longitude)) return { lat: l.latitude, lng: l.longitude };
+  } catch (e) { fallaGoogle(e); }
+  return null;
+}
+async function geocodificarGoogle(q) {
+  const j = await pedirJson('https://maps.googleapis.com/maps/api/geocode/json?language=es&components=country:EC'
+    + '&bounds=-0.55,-78.75%7C0.15,-78.20&address=' + encodeURIComponent(q) + '&key=' + encodeURIComponent(CFG.GMAPS_KEY));
+  return ((j && j.results) || []).filter(x => !(x.types || []).includes('country')).map(x => {
+    const partes = (x.formatted_address || '').replace(/,?\s*Ecuador$/, '').split(', ');
+    return { nombre: partes[0].replace(/ & /g, ' y '), texto: partes.slice(1).join(', '), amplio: amplitud(x.types),
+      lat: x.geometry.location.lat, lng: x.geometry.location.lng };
+  });
+}
 async function buscarDirecciones(q) {
   if (!q || q.trim().length < 2) return [];
-  const query = q.trim();
+  const query = q.trim().replace(/\s+/g, ' ');
   const cerca = (S.pos && EN_ECUADOR(S.pos.lat, S.pos.lng)) ? S.pos : QUITO;
+  const clave = query.toLowerCase();
+  const guardado = LUGARES_G.cache.get(clave);
+  if (guardado) return guardado;
+  const recordar = l => {
+    if (LUGARES_G.cache.size > 60) LUGARES_G.cache.clear();
+    LUGARES_G.cache.set(clave, l);
+    return l;
+  };
 
   const ordenar = lista => lista
     .filter(x => !isNaN(x.lat) && !isNaN(x.lng) && EN_ECUADOR(x.lat, x.lng))
@@ -1473,33 +1555,13 @@ async function buscarDirecciones(q) {
     .sort((a, b) => (b.enQuito - a.enQuito) || (a.km - b.km))
     .slice(0, 7);
 
-  if (hayConfig()) {
+  if (conGoogle()) {
     try {
-      const u = `${CFG.SUPABASE_URL}/functions/v1/buscar-lugares` +
-                `?q=${encodeURIComponent(query)}&lat=${cerca.lat}&lng=${cerca.lng}`;
-      const resp = await fetch(u, {
-        headers: {
-          'apikey': CFG.SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${CFG.SUPABASE_ANON_KEY}`
-        }
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        const items = data.resultados || data.results || (Array.isArray(data) ? data : []);
-        const listos = ordenar((items || []).map(x => {
-          const texto = x.texto || x.formatted_address || x.direccion || x.name || '';
-          return {
-            nombre: x.nombre || x.name || texto.split(',')[0] || 'Lugar',
-            texto: texto || (x.nombre || x.name || ''),
-            lat: +(x.lat != null ? x.lat : (x.geometry && x.geometry.location && x.geometry.location.lat)),
-            lng: +(x.lng != null ? x.lng : (x.geometry && x.geometry.location && x.geometry.location.lng))
-          };
-        }));
-        if (listos.length) return listos;
-      }
-    } catch (e) {
-      console.warn('La Edge Function buscar-lugares no respondió, uso OpenStreetMap:', e);
-    }
+      const l = await sugerirGoogle(query, cerca);
+      if (l.length) return recordar(l);
+      const g = ordenar(await geocodificarGoogle(query));
+      if (g.length) return recordar(g);
+    } catch (e) { fallaGoogle(e); }
   }
 
   /* Respaldo: se pregunta primero por la zona de Quito y, si no hay
@@ -1508,13 +1570,11 @@ async function buscarDirecciones(q) {
     const base = 'https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=ec&limit=8';
     const urls = [
       `${base}&viewbox=-78.75,0.15,-78.20,-0.55&bounded=1&q=${encodeURIComponent(query)}`,
-      `${base}&viewbox=-78.75,0.15,-78.20,-0.55&bounded=1&q=${encodeURIComponent(query + ', Quito')}`,
       `${base}&q=${encodeURIComponent(query)}`
     ];
     let items = [];
     for (const u of urls) {
-      const r = await fetch(u, { headers: { 'Accept-Language': 'es' } });
-      const j = await r.json();
+      const j = await pedirJson(u, { headers: { 'Accept-Language': 'es' } });
       if (j && j.length) { items = j; break; }
     }
     return ordenar(items.map(x => {
@@ -1528,15 +1588,30 @@ async function buscarDirecciones(q) {
   } catch (e) { return []; }
 }
 
+/* Dirección de un punto del mapa: OpenStreetMap (gratis) y, si no responde
+   o no sabe qué calle es, Google. */
+const cacheDir = new Map();
 async function direccionDe(ll) {
+  const k = ll.lat.toFixed(4) + ',' + ll.lng.toFixed(4);
+  if (cacheDir.has(k)) return cacheDir.get(k);
+  const listo = t => { if (cacheDir.size > 200) cacheDir.clear(); cacheDir.set(k, t); return t; };
+  let aprox = '';
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${ll.lat}&lon=${ll.lng}`,
-      { headers: { 'Accept-Language': 'es' } });
-    const j = await r.json();
+    const j = await pedirJson(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${ll.lat}&lon=${ll.lng}`,
+      { headers: { 'Accept-Language': 'es' } }, 4000);
     const a = j.address || {};
-    return [a.road, a.house_number, a.suburb || a.neighbourhood || a.city_district].filter(Boolean).join(' ') ||
-           (j.display_name || '').split(',').slice(0, 2).join(',') || 'Punto en el mapa';
-  } catch (e) { return `Punto ${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)}`; }
+    if (a.road) return listo([a.road, a.house_number, a.suburb || a.neighbourhood || a.city_district].filter(Boolean).join(' '));
+    aprox = (j.display_name || '').split(',').slice(0, 2).join(',');
+  } catch (e) {}
+  if (conGoogle()) {
+    try {
+      const j = await pedirJson('https://maps.googleapis.com/maps/api/geocode/json?language=es&latlng='
+        + ll.lat + ',' + ll.lng + '&key=' + encodeURIComponent(CFG.GMAPS_KEY), {}, 4000);
+      const x = ((j && j.results) || []).find(r => !(r.types || []).includes('plus_code'));
+      if (x) return listo(x.formatted_address.replace(/,?\s*\d{6}/, '').replace(/,?\s*Ecuador$/, '').split(', ').slice(0, 2).join(', ').replace(/ & /g, ' y '));
+    } catch (e) { fallaGoogle(e); }
+  }
+  return aprox || `Punto ${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)}`;
 }
 
 /* ============================================================
@@ -1563,6 +1638,42 @@ function crearAPI(url, key) {
     realtime: enApp() ? { heartbeatIntervalMs: 15000 } : { worker: true, heartbeatIntervalMs: 15000 }
   });
   const yo = () => S.user && S.user.id;
+
+  /* Aviso en vivo solo mientras hace falta. El plan de Supabase admite un
+     número limitado de conexiones en vivo a la vez (200 en el gratuito) y
+     un pasajero que solo mira el mapa no necesita una. `cargar` devuelve
+     true si hay algo activo: con algo activo, canal abierto y consulta cada
+     `rapido`; sin nada, sin canal, cada `lento` y solo con la app a la vista. */
+  const vigilar = ({ cargar, canal, rapido, lento }) => {
+    let vivo = true, t = null, ch = null, vuelta = 0;
+    const ciclo = async () => {
+      const mia = ++vuelta;
+      clearTimeout(t);
+      let activo = !!ch;
+      try { activo = await cargar(); } catch (e) {}
+      if (!vivo || mia !== vuelta) return;
+      if (activo && !ch) ch = canal(ciclo);
+      else if (!activo && ch) { sb.removeChannel(ch); ch = null; }
+      const espera = activo ? rapido : lento;
+      const otra = () => {
+        if (!activo && document.visibilityState !== 'visible') { t = setTimeout(otra, lento); return; }
+        ciclo();
+      };
+      /* ±15 %: que no pregunten todos los teléfonos en el mismo instante */
+      t = setTimeout(otra, espera * (0.85 + Math.random() * 0.3));
+    };
+    const alVolver = () => { if (document.visibilityState === 'visible' && !ch) ciclo(); };
+    document.addEventListener('visibilitychange', alVolver);
+    ciclo();
+    const fin = () => {
+      vivo = false; clearTimeout(t);
+      document.removeEventListener('visibilitychange', alVolver);
+      if (ch) sb.removeChannel(ch);
+      ch = null;
+    };
+    fin.refrescar = ciclo;
+    return fin;
+  };
 
   return {
     sb,
@@ -1748,21 +1859,37 @@ function crearAPI(url, key) {
     onMisServicios(modo, cb) {
       const col = modo === 'conductor' ? 'conductor_id' : 'pasajero_id';
       let vivo = true;
-      const cargar = async () => {
-        try { const l = await this.misActivos(modo); if (vivo) cb(l); } catch (e) {}
-      };
-      cargar();
-      const ch = sb.channel('mios-' + modo + '-' + yo())
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitudes', filter: `${col}=eq.${yo()}` }, cargar)
-        .subscribe();
-      const t = setInterval(cargar, 10000);
-      const fin = () => { vivo = false; clearInterval(t); sb.removeChannel(ch); };
-      fin.refrescar = cargar;
+      const v = vigilar({
+        /* El conductor siempre en vivo: así se entera de que le asignaron */
+        cargar: async () => {
+          const l = await this.misActivos(modo);
+          if (vivo) cb(l);
+          return modo === 'conductor' || l.length > 0;
+        },
+        canal: alCambiar => sb.channel('mios-' + modo + '-' + yo())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitudes', filter: `${col}=eq.${yo()}` }, alCambiar)
+          .subscribe(),
+        rapido: 10000, lento: 30000
+      });
+      const fin = () => { vivo = false; v(); };
+      fin.refrescar = v.refrescar;
       return fin;
     },
     async unaSolicitud(id) {
       const { data } = await sb.from('solicitudes_detalle').select('*').eq('id', id).maybeSingle();
       return data;
+    },
+
+    /* ---------- cupones (migracion_v11_cupones.sql) ---------- */
+    async cupon(rpc, args) {
+      const { data, error } = await sb.rpc(rpc, args);
+      if (error) throw error;
+      return data;
+    },
+    async cuponesDe(ids) {
+      const { data, error } = await sb.from('cupon_usos').select('codigo,solicitud_id,pct,tope').in('solicitud_id', ids);
+      if (error) throw error;
+      return data || [];
     },
 
     /* ---------- identidad ---------- */
@@ -1881,18 +2008,23 @@ function crearAPI(url, key) {
       return () => { clearInterval(t); sb.removeChannel(ch); };
     },
     onTickets(todos, cb) {
-      const cargar = async () => {
-        let q = sb.from('soporte_bandeja').select('*').order('actualizado_en', { ascending: false }).limit(60);
-        if (!todos) q = q.eq('usuario_id', yo());
-        const { data } = await q;
-        cb(data || []);
-      };
-      cargar();
-      const ch = sb.channel('sop-bandeja')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'soporte_mensajes' }, cargar)
-        .subscribe();
-      const t = setInterval(cargar, 25000);
-      return () => { clearInterval(t); sb.removeChannel(ch); };
+      let vivo = true;
+      const v = vigilar({
+        cargar: async () => {
+          let q = sb.from('soporte_bandeja').select('*').order('actualizado_en', { ascending: false }).limit(60);
+          if (!todos) q = q.eq('usuario_id', yo());
+          const { data } = await q;
+          if (vivo) cb(data || []);
+          return todos;           // en vivo solo para el equipo de soporte
+        },
+        canal: alCambiar => sb.channel('sop-bandeja')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'soporte_mensajes' }, alCambiar)
+          .subscribe(),
+        rapido: 25000, lento: 60000
+      });
+      const fin = () => { vivo = false; v(); };
+      fin.refrescar = v.refrescar;
+      return fin;
     },
 
     /* ---------- posición en vivo del conductor ---------- */
@@ -2598,6 +2730,7 @@ async function arrancarApp() {
   pintarTop();
   S.paso = S.modo === 'conductor' ? 'solicitudes' : 'form';
   if (S.modo !== 'conductor') S.tipo = 'viaje';
+  const pendiente = restaurarBorrador();
   setVista('inicio');
   /* En segundo plano: atajos guardados, destinos recientes y soporte.
      Cada uno repinta solo si el usuario sigue en la pantalla que los usa. */
@@ -2620,6 +2753,7 @@ async function arrancarApp() {
   vigilarPlazos();
   vigilarBusquedas();
   await restaurarServicios();
+  if (pendiente) reabrirBusqueda(pendiente);
   informarNativo();
   luego(() => {
     if (S.arrancadoPara !== uid) return;
@@ -3258,6 +3392,13 @@ async function sincronizarMapa() {
     mapa.etiquetarViaje(S.origen, S.destino, null, { km: r.km, min: r.min });
     /* Los pasos de envío muestran precios: se repintan con la distancia real. */
     if (cambio && S.paso === 'detalles' && S.tipo === 'paquete' && S.pasoEnvio !== 'datos') render();
+    /* Precio a la vista (por ejemplo, un pedido retomado más tarde): se
+       actualiza con la distancia y el tráfico de ahora, salvo que el
+       pasajero ya haya puesto su propio precio. */
+    if (cambio && S.paso === 'precio') {
+      if (S.tipo === 'viaje' && S.precio === S.sugerido) S.sugerido = S.precio = tarifaPedido().final;
+      render();
+    }
   }
   mapa.encuadrarRuta();
 }
@@ -3272,9 +3413,14 @@ function render() {
   const hoja = $('#sheet');
   const clave = pantallaActual();
   const scroll = clave === render.ultima ? hoja.scrollTop : 0;
+  const antes = render.ultima;
   render.ultima = clave;
   requestAnimationFrame(() => { hoja.scrollTop = scroll; });
   hoja.scrollTop = scroll;
+  guardarBorrador();
+  /* Un dato que llega de fondo no vuelve a pintar el buscador: borraba lo
+     que la persona estaba escribiendo. */
+  if (S.eligiendo && clave === antes && $('#sel-q')) return;
   if (S.eligiendo) return pintarSelector(sh);
   $('#cross').classList.add('hidden');
   if (S.vista === 'actividad') return pintarActividad(sh);
@@ -3285,10 +3431,78 @@ function render() {
   return r;
 }
 
+/* ---------- el pedido a medias ----------
+   Lo que el pasajero va poniendo (puntos, paradas, nota, tamaño, precio y
+   hasta lo escrito en el buscador) se guarda en su teléfono. Si cierra
+   Telegram o la app, o se va a ver otra cosa, al volver sigue donde estaba.
+   Se borra al publicar el pedido, al quitar los puntos o al cerrar sesión,
+   y vence en 24 horas. */
+const BORRADOR_VIDA = 24 * 3600e3, BORRADOR_FRESCO = 2 * 3600e3;
+const ORIGEN_GPS = 'Mi ubicación actual';
+const CAMPOS_BORRADOR = ['tipo', 'destino', 'paradas', 'km', 'dur', 'pasajeros', 'notas', 'descripcion', 'destinatario', 'destTel',
+  'tamano', 'urgencia', 'vehEnvio', 'vehTrasteo', 'ayudantes', 'pasoEnvio', 'auto', 'precio', 'sugerido', 'ultimoPunto'];
+function guardarBorrador() {
+  if (!S.user || S.modo !== 'pasajero' || S.arrancadoPara !== S.user.id || guardarBorrador.pausa) return;
+  try {
+    /* La recogida puesta por el GPS no se guarda: al volver se toma la nueva */
+    const origen = S.origen && S.origen.texto !== ORIGEN_GPS ? S.origen : null;
+    const conAlgo = origen || S.destino || S.paradas.length || S.eligiendo || (S.tipo !== 'viaje' && (S.descripcion || S.destinatario));
+    if (!conAlgo) { localStorage.removeItem('ruta:borrador'); return; }
+    const b = { u: S.user.id, t: Date.now(), origen, paso: ['detalles', 'precio'].includes(S.paso) && !S.solicitud ? S.paso : 'form' };
+    CAMPOS_BORRADOR.forEach(c => { b[c] = S[c]; });
+    if (S.eligiendo && S.eligiendo !== 'lugar') b.buscando = { cual: S.eligiendo, idx: S.paradaIdx, q: S.buscado || '' };
+    localStorage.setItem('ruta:borrador', JSON.stringify(b));
+  } catch (e) {}
+}
+/* Devuelve lo que se restauró (o null si no había nada) */
+function restaurarBorrador() {
+  if (S.modo !== 'pasajero' || !S.user) return null;
+  let b = null;
+  try { b = JSON.parse(localStorage.getItem('ruta:borrador') || 'null'); } catch (e) {}
+  const punto = p => p && EN_ECUADOR(+p.lat, +p.lng) ? { lat: +p.lat, lng: +p.lng, texto: String(p.texto || '') } : null;
+  const edad = b ? Date.now() - b.t : 0;
+  if (!b || b.u !== S.user.id || !(edad >= 0 && edad < BORRADOR_VIDA)) return null;
+  CAMPOS_BORRADOR.forEach(c => { if (b[c] !== undefined && typeof b[c] === typeof S[c] && !['destino', 'paradas', 'ultimoPunto'].includes(c)) S[c] = b[c]; });
+  if (!['viaje', 'paquete', 'trasteo'].includes(S.tipo)) S.tipo = 'viaje';
+  S.destino = punto(b.destino);
+  S.paradas = (Array.isArray(b.paradas) ? b.paradas : []).map(punto).filter(Boolean).slice(0, MAX_PARADAS);
+  if (punto(b.origen)) S.origen = punto(b.origen);
+  S.ultimoPunto = S.destino || S.origen;
+  if (S.origen && S.destino) {
+    if (!S.km) { S.km = kmTramos(puntosPedido()); S.dur = minRuta(S.km); }
+    /* Pasadas 2 horas el tráfico (y el precio) ya son otros: se retoma en
+       los puntos, con los datos puestos. */
+    if (edad < BORRADOR_FRESCO && ['detalles', 'precio'].includes(b.paso)) S.paso = b.paso;
+  }
+  return b;
+}
+/* Si se fue con el buscador abierto, vuelve al buscador con lo que escribió */
+function reabrirBusqueda(b) {
+  const x = b.buscando;
+  if (!x || Date.now() - b.t > BORRADOR_FRESCO || !['origen', 'destino', 'parada', 'nuevo'].includes(x.cual)) return;
+  if (S.solicitud || S.eligiendo || S.vista !== 'inicio' || S.paso !== 'form' || !mapa.m) return;
+  if (x.cual === 'parada' && !S.paradas[x.idx]) return;
+  abrirSelector(x.cual, x.idx, String(x.q || ''));
+}
+/* Lo escrito en los campos se guarda mientras se escribe, sin esperar a que
+   toque "Continuar" */
+const CAMPO_ESCRITO = { notas: 'notas', 'notas-env': 'notas', 'tr-notas': 'notas', desc: 'descripcion', 'tr-desc': 'descripcion',
+  dest: 'destinatario', dtel: 'destTel' };
+document.addEventListener('input', e => {
+  const c = CAMPO_ESCRITO[e.target && e.target.id];
+  if (!c || S.modo !== 'pasajero') return;
+  S[c] = e.target.value;
+  clearTimeout(guardarBorrador.t);
+  guardarBorrador.t = setTimeout(guardarBorrador, 250);
+});
+addEventListener('pagehide', () => guardarBorrador());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarBorrador(); });
+
 /* ---------- selector de ubicación ---------- */
 let tGeo = null;
-function abrirSelector(cual, idx) {
+function abrirSelector(cual, idx, buscado) {
   S.eligiendo = cual;
+  S.buscado = buscado || '';
   S.paradaIdx = cual === 'parada' && idx != null ? idx : null;
   const actual = cual === 'origen' ? S.origen : cual === 'parada' ? S.paradas[S.paradaIdx] : S.destino;
   const ref = actual || (cual === 'nuevo' ? S.destino : null) || S.origen || S.pos;
@@ -3299,7 +3513,7 @@ function abrirSelector(cual, idx) {
   etiquetaPunto();
 }
 function cerrarSelector() {
-  S.eligiendo = null;
+  S.eligiendo = null; S.buscado = '';
   mapa.m.off('moveend', etiquetaPunto);
   mapa.limpiarSugerencias();
   $('#cross').classList.add('hidden');
@@ -3317,8 +3531,17 @@ function etiquetaPunto() {
   tGeo = setTimeout(async () => {
     const c = mapa.m.getCenter();
     const dir = await direccionDe({ lat: c.lat, lng: c.lng });
-    if ($('#sel-dir')) $('#sel-dir').textContent = dir;
+    const ya = mapa.m.getCenter();
+    if ($('#sel-dir') && ya.lat === c.lat && ya.lng === c.lng) $('#sel-dir').textContent = dir;
   }, 450);
+}
+/* Dirección del punto elegido. Si la persona confirma antes de que llegue,
+   se espera: antes se guardaba "Buscando dirección..." como si fuera la
+   dirección (y así salía después en los destinos recientes). */
+const SIN_DIRECCION = /^(buscando direcci|—|$)/i;
+async function textoDelPunto(c) {
+  const t = ($('#sel-dir') ? $('#sel-dir').textContent : '').trim();
+  return SIN_DIRECCION.test(t) ? direccionDe(c) : t;
 }
 const TITULOS_SEL = {
   origen:  ['¿Dónde te recogemos?', 'Mueve el mapa o busca una dirección'],
@@ -3354,9 +3577,11 @@ function pintarSelector(sh) {
     </div>`;
 
   $('#sel-x').onclick = cerrarSelector;
-  $('#sel-ok').onclick = () => {
-    const c = mapa.m.getCenter();
-    fijarPunto(cual, { lat: c.lat, lng: c.lng }, $('#sel-dir').textContent);
+  $('#sel-ok').onclick = async () => {
+    const c = mapa.m.getCenter(), b = $('#sel-ok');
+    b.disabled = true;
+    const texto = await textoDelPunto({ lat: c.lat, lng: c.lng });
+    if (S.eligiendo === cual) fijarPunto(cual, { lat: c.lat, lng: c.lng }, texto);
   };
   $('#sel-yo').onclick = async () => {
     mapa.m.setView([S.pos.lat, S.pos.lng], 16);
@@ -3367,9 +3592,9 @@ function pintarSelector(sh) {
       mapa.m.setView([l.lat, l.lng], 16);
       fijarPunto(cual, { lat: l.lat, lng: l.lng }, l.etiqueta);
     });
-    $('#sel-guardar').onclick = () => {
+    $('#sel-guardar').onclick = async () => {
       const c = mapa.m.getCenter();
-      editarLugar({ lat: c.lat, lng: c.lng }, $('#sel-dir').textContent);
+      editarLugar({ lat: c.lat, lng: c.lng }, await textoDelPunto({ lat: c.lat, lng: c.lng }));
     };
   }
 
@@ -3384,7 +3609,7 @@ function pintarSelector(sh) {
     }
     if (!lista) { caja.innerHTML = ''; mapa.limpiarSugerencias(); return; }
     if (!lista.length) {
-      caja.innerHTML = `<div class="gm-cargando">Sin resultados en Ecuador. Mueve el mapa y confirma el punto.</div>`;
+      caja.innerHTML = `<div class="gm-cargando">No encontramos ese lugar. Prueba con las dos calles ("Brasil y Azkúnaga"), el nombre del sitio, o mueve el mapa.</div>`;
       mapa.limpiarSugerencias();
       return;
     }
@@ -3393,13 +3618,36 @@ function pintarSelector(sh) {
         <span class="pinico">${IC.pin('sm')}</span>
         <span class="tx"><span class="n">${esc(x.nombre)}</span>
           <span class="d">${esc(x.texto || 'Ecuador')}</span></span>
-        <span class="km">${x.km < 100 ? x.km + ' km' : ''}</span>
+        <span class="km">${x.km != null && x.km < 100 ? x.km + ' km' : ''}</span>
       </button>`).join('')}</div>`;
-    const elegir = x => {
+    const elegir = async x => {
+      if (x.lat == null) {                    // sugerencia de Google: falta su ubicación
+        const filas = $$('#sel-res .gm-row');
+        filas.forEach(b => { b.disabled = true; });
+        const p = await ubicarSugerencia(x);
+        if (S.eligiendo !== cual) return;     // cerró el buscador mientras tanto
+        if (!p) {
+          filas.forEach(b => { b.disabled = false; });
+          return toast('No pudimos ubicar ese lugar. Intenta otra vez o mueve el mapa', 'bad');
+        }
+        x = { ...x, ...p };
+      }
+      /* Una calle o un barrio enteros no son un punto: se lleva el mapa ahí
+         y la persona marca el sitio exacto. */
+      if (x.amplio) {
+        caja_q.value = ''; $('#sel-borrar').classList.add('hidden');
+        S.buscado = ''; pintarRes(null); caja_q.blur();
+        mapa.m.setView([x.lat, x.lng], x.amplio === 'calle' ? 17 : 15);
+        return toast(`${x.nombre}: mueve el mapa hasta el punto exacto y confirma`);
+      }
       mapa.m.setView([x.lat, x.lng], 17);
       fijarPunto(cual, { lat: x.lat, lng: x.lng }, x.nombre || x.texto);
     };
     $$('#sel-res .gm-row').forEach(b => b.onclick = () => elegir(lista[+b.dataset.i]));
+    /* Las sugerencias de Google llegan sin ubicación (se pide solo la que
+       se elige, es lo que las hace rápidas y baratas): no hay qué numerar
+       en el mapa. */
+    if (lista.some(x => x.lat == null)) { mapa.limpiarSugerencias(); return; }
     mapa.marcarSugerencias(lista, elegir);
     if (lista.length > 1) {
       mapa.m.fitBounds(lista.slice(0, 4).map(x => [x.lat, x.lng]),
@@ -3414,10 +3662,11 @@ function pintarSelector(sh) {
   caja_q.oninput = e => {
     clearTimeout(t);
     const q = e.target.value.trim();
+    S.buscado = q; guardarBorrador();
     $('#sel-borrar').classList.toggle('hidden', !q);
+    const mio = ++ultima;
     if (q.length < 3) { pintarRes(null); return; }
     pintarRes(null, true);
-    const mio = ++ultima;
     t = setTimeout(async () => {
       const r = await buscarDirecciones(q);
       if (mio !== ultima) return;
@@ -3425,9 +3674,13 @@ function pintarSelector(sh) {
     }, 320);
   };
   $('#sel-borrar').onclick = () => {
+    clearTimeout(t); ++ultima; S.buscado = '';
     caja_q.value = ''; $('#sel-borrar').classList.add('hidden');
     pintarRes(null); caja_q.focus();
   };
+  /* La pantalla se puede volver a pintar (llegó un dato, se reabrió la app):
+     lo que estaba escrito sigue ahí, con sus resultados */
+  if (S.buscado) { caja_q.value = S.buscado; caja_q.oninput({ target: caja_q }); }
 }
 
 async function fijarPunto(cual, ll, texto) {
@@ -3571,7 +3824,7 @@ async function cargarRecientes() {
     S.historial = h;
     const vistos = [];
     S.recientes = h
-      .filter(x => x.estado === 'finalizado' && x.destino_texto && x.destino_lat != null)
+      .filter(x => x.estado === 'finalizado' && x.destino_texto && !SIN_DIRECCION.test(x.destino_texto) && x.destino_lat != null)
       .map(x => ({ etiqueta: String(x.destino_texto).split(',')[0], direccion: x.destino_texto, lat: +x.destino_lat, lng: +x.destino_lng, reciente: true }))
       .filter(x => {
         if (vistos.some(v => mismoPunto(v, x))) return false;
@@ -3839,6 +4092,7 @@ function modalNuevoTicket(solicitud) {
       await S.api.enviarSoporte(t.id, texto);
       cerrarModal();
       toast('Caso abierto, te respondemos por aquí');
+      if (S.subSop && S.subSop.refrescar) S.subSop.refrescar();
       abrirTicket({ ...t, ultimo_texto: texto, sin_leer_usuario: 0, sin_leer_agente: 0 });
     } catch (e) {
       btn.disabled = false; btn.textContent = 'Abrir el caso';
@@ -4119,7 +4373,6 @@ function pasoForm(sh) {
     ${lleno ? `<div class="aviso" style="margin-bottom:10px">${S.tipo === 'viaje'
       ? 'Ya tienes un viaje en curso. Puedes pedir otro cuando termine; mientras tanto sí puedes mandar envíos.'
       : 'Tienes 10 envíos activos, que es el máximo. Espera a que se entregue alguno.'}</div>` : ''}
-    <h2 class="saludo">${S.tipo === 'viaje' ? 'Hola ' + esc((S.perfil.nombre || '').split(' ')[0]) + ', ¿a dónde vas?' : S.tipo === 'trasteo' ? '¿Desde dónde y a dónde es el trasteo?' : '¿Qué mandas y a dónde?'}</h2>
     ${hayLugares ? '<div class="chips" id="chips-inicio"></div>' : ''}
     <div class="card ruta-pedido">
       <div class="grow" style="flex:1;min-width:0">
@@ -4131,9 +4384,11 @@ function pasoForm(sh) {
             <div class="rot"><span class="num-mini">${i + 1}</span>Destino ${i + 1}</div>
             <div class="t">${esc(x.texto || 'Destino ' + (i + 1))}</div></button>
           <button class="quitar" data-quitar="${i}" aria-label="Quitar el destino ${i + 1}">${IC.cerrar('sm')}</button></div>`).join('')}
+        <div class="locfila">
         <button class="locbtn" data-cual="destino">
           <div class="rot"><span class="num-mini fin"></span>${S.paradas.length ? 'Destino final' : (S.tipo === 'viaje' ? 'Destino' : 'Entrega')}</div>
           <div class="t${d ? '' : ' vacio'}">${d ? esc(d.texto) : (S.tipo === 'viaje' ? '¿A dónde vas?' : 'Dirección de entrega')}</div></button>
+          ${d ? `<button class="quitar" id="p-sin-destino" aria-label="Quitar el destino">${IC.cerrar('sm')}</button>` : ''}</div>
         ${o && d && S.paradas.length < MAX_PARADAS ? `<button class="loc-mas" id="p-parada">+ Agregar otro destino</button>` : ''}
       </div>
       ${o && d ? `<button class="iconbtn" id="p-swap" aria-label="Intercambiar recogida y destino" title="Intercambiar">
@@ -4151,6 +4406,12 @@ function pasoForm(sh) {
     S.ultimoPunto = S.destino;
     recalcular();
   });
+  const sd = $('#p-sin-destino');
+  if (sd) sd.onclick = () => {
+    S.destino = S.paradas.pop() || null;      // si había paradas, la última pasa a ser el final
+    S.ultimoPunto = S.destino || S.origen;
+    if (S.destino) recalcular(); else { S.km = 0; S.dur = 0; render(); }
+  };
   const bp = $('#p-parada');
   if (bp) bp.onclick = () => abrirSelector('nuevo', null);
   if (hayLugares) chipsLugares('#chips-inicio', l => fijarPunto('destino', { lat: l.lat, lng: l.lng }, l.etiqueta));
@@ -4361,6 +4622,7 @@ function pasoPrecio(sh) {
     </div>
     <!-- Recorrido, pasajeros y pago en una línea: antes eran tres filas -->
     <div class="resumen-linea">${IC.ruta('sm')}<span>${S.km} km · ${S.dur} min${textoParadas(S.paradas.length)} · ${S.pasajeros} ${S.pasajeros === 1 ? 'pasajero' : 'pasajeros'} · Efectivo o transferencia</span></div>
+    ${cajaCupon(S.precio)}
     <button class="btn primary full" id="p-publicar" style="margin-top:10px">Buscar conductor por ${money(S.precio)}</button>`;
   $('#b-atras').onclick = () => { S.paso = 'detalles'; render(); };
   /* De 5 en 5 centavos, igual que la contraoferta del conductor */
@@ -4368,6 +4630,7 @@ function pasoPrecio(sh) {
   $('#pr-mas').onclick = () => { S.precio = +(S.precio + PASO_PRECIO).toFixed(2); render(); };
   $('#sw-auto').onclick = () => { S.auto = !S.auto; render(); };
   $('#p-publicar').onclick = publicar;
+  armarCupon();
 }
 
 function pasoPrecioFijo(sh, t) {
@@ -4385,9 +4648,11 @@ function pasoPrecioFijo(sh, t) {
         <div class="kv"><span class="k">Carga</span><span class="v">${esc(S.descripcion)}</span></div>
         <div class="kv"><span class="k">Pago</span><span class="v">Efectivo o transferencia</span></div>
       </div>
+      ${cajaCupon(t.final)}
       <button class="btn primary full" id="p-publicar" style="margin-top:12px">Pedir trasteo por ${money(t.final)}</button>`;
     $('#b-atras').onclick = () => { S.paso = 'detalles'; render(); };
     $('#p-publicar').onclick = publicar;
+    armarCupon();
     return;
   }
   sh.innerHTML = `
@@ -4406,9 +4671,11 @@ function pasoPrecioFijo(sh, t) {
       <div class="kv"><span class="k">Descuento por esperar</span><span class="v">${t.desc ? `−${pct(t.desc)}% (${money(t.bruto - t.final)})` : 'Sin descuento'}</span></div>
       <div class="kv"><span class="k">Total a pagar</span><span class="v">${money(t.final)}</span></div>
     </div>
+    ${cajaCupon(t.final)}
     <button class="btn primary full" id="p-publicar" style="margin-top:12px">Pedir envío por ${money(t.final)}</button>`;
   $('#b-atras').onclick = () => { S.pasoEnvio = 'datos'; S.paso = 'detalles'; render(); };
   $('#p-publicar').onclick = publicar;
+  armarCupon();
 }
 
 /* ============================================================
@@ -4515,6 +4782,103 @@ async function revisarBusquedaAnterior() {
   } catch (e) {}
 }
 
+/* ---------- cupones ----------
+   El cupón vive en la base (migracion_v11_cupones.sql): ahí se decide quién
+   lo ganó, cuántas veces sirve y si ya se usó. El descuento lo asume Llevu:
+   el precio del servicio no cambia, el pasajero paga menos y al conductor se
+   le muestra cuánto cobrar y cuánto le completa Llevu.
+   Mientras la base no tenga cupones, nada de esto aparece. */
+const descuentoDe = (c, precio) => c ? Math.min(+c.tope, Math.round(+precio * +c.pct * 100) / 100) : 0;
+async function cargarCupon() {
+  if (!S.api || !S.user || cargarCupon.en) return;
+  cargarCupon.en = true;
+  try {
+    const j = await S.api.cupon('cupon_estado', {});
+    S.cuponInfo = j && j.hay ? j : null;
+    S.cupon = (j && j.mio) || null;
+  } catch (e) { S.cuponInfo = null; }
+  cargarCupon.en = false;
+  if (S.cuponInfo && S.vista === 'inicio' && !S.eligiendo && !cargarCupon.escribiendo()) render();
+}
+cargarCupon.escribiendo = () => /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
+/* Pantalla del precio: campo para el código o, si ya lo tiene, lo que paga */
+function cajaCupon(precio) {
+  if (S.cuponInfo === undefined) { cargarCupon(); return ''; }
+  if (S.cupon) {
+    const d = descuentoDe(S.cupon, precio);
+    return `<div class="cupon-linea"><div class="grow"><b>Cupón ${esc(S.cupon.codigo)}: −${money(d)}</b><br>Pagas ${money(precio - d)} al conductor; Llevu pone el resto</div></div>`;
+  }
+  if (!S.cuponInfo) return '';
+  return `<div class="cupon"><input id="cup-cod" class="input" placeholder="¿Tienes un cupón?" aria-label="Código del cupón" maxlength="24"
+      autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(S.cuponTxt || '')}">
+    <button class="btn suave sm" id="cup-ok">Aplicar</button></div>`;
+}
+function armarCupon() {
+  const i = $('#cup-cod'), b = $('#cup-ok');
+  if (!i || !b) return;
+  i.oninput = () => { S.cuponTxt = i.value; };
+  i.onkeydown = e => { if (e.key === 'Enter') b.click(); };
+  b.onclick = async () => {
+    const codigo = i.value.trim();
+    if (!codigo) return i.focus();
+    b.disabled = true; b.textContent = '...';
+    try {
+      const j = await S.api.cupon('canjear_cupon', { p_codigo: codigo });
+      if (j && j.ok) {
+        S.cupon = { codigo: j.codigo, pct: j.pct, tope: j.tope }; S.cuponTxt = '';
+        toast(`¡Cupón ${j.codigo} aplicado!`); sonido('aceptado');
+        return render();
+      }
+      toast((j && j.motivo) || 'Ese cupón no es válido', 'bad');
+    } catch (e) { toast('No pudimos revisar el cupón. Intenta otra vez', 'bad'); }
+    b.disabled = false; b.textContent = 'Aplicar';
+  };
+}
+/* Recién publicado el pedido, el cupón queda atado a él. Si se cancela, la
+   base lo deja libre para el siguiente. */
+async function usarCuponEn(s) {
+  const c = S.cupon;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const j = await S.api.cupon('aplicar_cupon', { p_solicitud: s.id });
+      if (j && j.ok) S.cupones[s.id] = c;
+      else toast((j && j.motivo) || 'El cupón no se pudo usar en este pedido', 'bad');
+      S.cupon = null; S.cuponInfo = undefined;
+      if (S.vista === 'inicio' && !S.eligiendo) render();
+      return;
+    } catch (e) { await new Promise(ok => setTimeout(ok, 1200)); }
+  }
+  toast('Tu pedido salió, pero sin el cupón. Lo conservas para el siguiente', 'bad');
+}
+/* Cuánto paga el pasajero y cuánto pone Llevu, en cualquier tarjeta */
+function lineaCupon(s) {
+  if (S.cuponInfo === undefined) { cargarCupon(); return ''; }
+  const c = S.cupones[s.id];
+  if (c === undefined || (c && c.nada && Date.now() - c.nada > 20000)) pedirCupones(s.id);
+  if (!c || c.nada) return '';
+  const precio = +s.precio_final || +s.precio_ofrecido || 0, d = descuentoDe(c, precio);
+  return `<div class="cupon-linea"><div class="grow">${S.modo === 'conductor'
+    ? `<b>Cobra ${money(precio - d)} al pasajero.</b> Usó el cupón ${esc(c.codigo)}: Llevu te paga los otros ${money(d)}`
+    : `<b>${s.estado === 'finalizado' ? 'Pagaste' : 'Pagas'} ${money(precio - d)} al conductor.</b> Tu cupón ${esc(c.codigo)} cubre ${money(d)}`}</div></div>`;
+}
+/* Varias tarjetas piden a la vez: se junta todo en una sola consulta */
+function pedirCupones(id) {
+  if (!S.cuponInfo) return;
+  pedirCupones.ids.add(id);
+  if (pedirCupones.t) return;
+  pedirCupones.t = setTimeout(async () => {
+    const ids = [...pedirCupones.ids].slice(0, 80);
+    pedirCupones.ids.clear(); pedirCupones.t = null;
+    try {
+      const l = await S.api.cuponesDe(ids);
+      ids.forEach(x => { S.cupones[x] = l.find(c => c.solicitud_id === x) || { nada: Date.now() }; });
+      if (l.length && S.vista === 'inicio' && !S.eligiendo && !cargarCupon.escribiendo()) render();
+    } catch (e) { ids.forEach(x => { S.cupones[x] = { nada: Date.now() }; }); }
+  }, 150);
+}
+pedirCupones.ids = new Set();
+
+
 async function publicar() {
   const t = tarifaPedido();
   const tr = S.tipo === 'trasteo';
@@ -4551,6 +4915,8 @@ async function publicar() {
     S.descripcion = ''; S.destinatario = ''; S.destTel = ''; S.notas = ''; S.ayudantes = 0;
     enfocar(nueva);
     sincronizarSeguimiento();
+    if (S.subActivos && S.subActivos.refrescar) S.subActivos.refrescar();
+    if (S.cupon && t.final > 0) usarCuponEn(nueva);
   } catch (e) {
     toast(explicarError(e, 'crearSolicitud'), 'bad');
     if (btn) { btn.disabled = false; btn.textContent = 'Reintentar'; }
@@ -4603,6 +4969,7 @@ function pasoEsperando(sh) {
         : (S.ofertas.length ? S.ofertas.length + ' oferta(s) recibida(s)' : 'Avisando a los conductores cercanos')}</div>
       <div class="dim" data-cuenta="${s.id}" style="margin-top:4px;font-weight:600">${textoCuenta(s)}</div></div>
     </div>
+    ${lineaCupon(s)}
     <div class="bar"><i></i></div>
     <div style="margin-top:14px">${ofs || `<div class="empty"><div class="big">${IC.reloj()}</div>${tr ? 'Aún nadie lo toma. Avisamos a todos los conductores con ese vehículo.' : fijo ? 'Aún nadie lo toma. Si demora, prueba con una franja de entrega más amplia.' : 'Aún nadie responde. Si demora, sube un poco tu precio.'}</div>`}</div>
     <button class="btn danger full" id="p-cancelar" style="margin-top:6px">Cancelar solicitud</button>
@@ -4716,6 +5083,7 @@ function pasoViaje(sh) {
       ${envio && s.aceptado_en ? `<div style="text-align:center;margin-top:6px">${chipPlazo(s)}</div>` : ''}
     </div>
     ${tarjetaPin(s)}
+    ${lineaCupon(s)}
     <div class="card"><div class="route">
       <div class="rail"><div class="l1"></div><div class="line"></div><div class="l2"></div></div>
       <div><div class="dim">Recogida</div><div style="font-weight:500">${esc(s.origen_texto)}</div></div>
@@ -4749,7 +5117,8 @@ function pasoCalificar(sh, sArg) {
   const quien = S.modo === 'conductor' ? s.pasajero_nombre : s.conductor_nombre;
   sh.innerHTML = `
     <h2 style="text-align:center">Listo</h2>
-    <p class="dim" style="text-align:center;margin:6px 0 0">${S.modo === 'conductor' ? 'Ganaste' : 'Pagaste'} ${money(s.precio_final || s.precio_ofrecido)}</p>
+    <p class="dim" style="text-align:center;margin:6px 0 0">${S.modo === 'conductor' ? 'Ganaste' : (S.cupones[s.id] && !S.cupones[s.id].nada ? 'Precio' : 'Pagaste')} ${money(s.precio_final || s.precio_ofrecido)}</p>
+    ${lineaCupon(s)}
     <div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button data-n="${n}">★</button>`).join('')}</div>
     <p class="dim" style="text-align:center;margin-top:-8px">¿Cómo estuvo ${esc(quien || 'el viaje')}?</p>
     <input id="cal-com" class="input" placeholder="Comentario (opcional)" style="margin:14px 0 12px">
@@ -4954,6 +5323,7 @@ function panelRuta(sh) {
       </div>
       <div class="dir"><b>${sel.tipo === 'recoger' ? 'Recogida' : sel.tipo === 'parada' ? 'Destino ' + (sel.i + 1) : (paradasDe(s).length ? 'Destino final' : 'Destino')}:</b> ${esc(dir || '')}</div>
       <div class="chipset" style="margin:0 0 10px">${chips}</div>
+      ${lineaCupon(s)}
       ${sel.tipo === 'recoger' && !envio ? `<div class="aviso-pin">${IC.candado('sm')}Al recoger, pídele al pasajero su PIN de 4 dígitos para iniciar el viaje.</div>` : ''}
       ${botonWaze(sel.p, sel.tipo === 'recoger' ? 'Navegar a la recogida' : sel.tipo === 'parada' ? 'Navegar a este destino' : 'Navegar a la entrega')}
       ${a ? `<button class="btn primary full" id="c-next" style="margin-top:8px">${a.t}</button>` : ''}
@@ -5112,6 +5482,7 @@ function tarjetaSolicitudDidi(s, idx, total) {
           <span><span class="et">${tr ? 'Llevar la carga' : esEnvio ? 'Llevar el paquete' : 'Llevar al pasajero'}</span><br><span class="vl">${durViaje} min · ${distViaje} km</span></span></div>
       </div>
 
+      ${lineaCupon(s)}
       ${esperando
         ? `<div class="wait" style="margin-top:12px"><div class="spin"></div><div class="dim">Ofertaste ${money(S.ofertaEnviada.precio)}, esperando respuesta</div></div>`
         : `<div class="didi-acciones">
@@ -6081,8 +6452,9 @@ async function cerrarSesion() {
   S.user = null; S.perfil = null; S.vehiculo = null; S.solicitud = null; S.arrancadoPara = null;
   S.origen = null; S.destino = null; S.paradas = []; S.ultimoPunto = null; S.tipo = 'paquete'; S.vehEnvio = 'carro';
   S.enLinea = false; S.cercanas = []; S.todasCercanas = [];
+  S.cupon = null; S.cuponInfo = undefined; S.cupones = {};
   S.lugares = []; S.recientes = []; S.tickets = null; S.sinLeerSop = 0; S.esSoporte = false;
-  try { localStorage.removeItem('ruta:pos'); localStorage.removeItem('ruta:perfil_cache'); } catch (e) {}
+  try { localStorage.removeItem('ruta:pos'); localStorage.removeItem('ruta:perfil_cache'); localStorage.removeItem('ruta:borrador'); } catch (e) {}
   pintarBadgeSoporte();
   if (mapa.m) mapa.limpiar();
   limpiarPin('login');
@@ -6295,7 +6667,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.7', build: 17 };
+const VERSION_APP = { nombre: '1.6.8', build: 18 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
@@ -6425,7 +6797,14 @@ function ventanaAnuncio(cap, cerrar, a) {
 }
 /* Un anuncio nuevo aparece al momento, sin esperar a reabrir la app. */
 function escucharAnuncios() {
-  if (S.subAnuncios) { try { S.api.sb.removeChannel(S.subAnuncios); } catch (e) {} }
+  if (S.subAnuncios) { try { S.api.sb.removeChannel(S.subAnuncios); } catch (e) {} S.subAnuncios = null; }
+  clearInterval(escucharAnuncios.t);
+  /* Pasajeros: se revisa cada 5 minutos con la app a la vista (y al volver a
+     ella) en vez de ocupar una conexión en vivo solo para esto. */
+  if (S.modo !== 'conductor') {
+    escucharAnuncios.t = setInterval(() => { if (S.user && document.visibilityState === 'visible') revisarAnuncios(); }, 5 * 60000);
+    return;
+  }
   S.subAnuncios = S.api.sb.channel('anuncios')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'anuncios' }, () => setTimeout(revisarAnuncios, 800))
     .subscribe();
