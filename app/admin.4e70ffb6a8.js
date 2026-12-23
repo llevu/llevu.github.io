@@ -241,7 +241,8 @@ function entrar(user) {
   const ch = sb.channel('admin-todo')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitudes' }, recargar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conductores_estado' }, recargar)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'presencia' }, recargar)
+    /* presencia ya no avisa en vivo (era lo que más trabajo le daba a la
+       base): se ve con la recarga de cada 20 s de abajo */
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'perfiles' }, recargar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'soporte_tickets' }, recargar)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'soporte_mensajes' }, recargar)

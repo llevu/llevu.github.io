@@ -752,7 +752,7 @@ const TES = window.LLEVU_TESELAS;
 const ESTILOS_G = (TES && TES.estilos) || { pasajero: [], conductor: [], oscuro: [] };
 const GT = {
   apagado: !CFG.GMAPS_KEY || !TES || TES.apagadas(),
-  variante: () => esOscuro() ? 'oscuro' : (S.modo === 'conductor' ? 'conductor' : 'pasajero'),
+  variante: () => TES ? TES.variante(esOscuro(), S.modo === 'conductor') : 'pasajero',
   sesion: v => GT.apagado ? null : TES.leer(v),
   url: s => 'https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=' + encodeURIComponent(s.session)
     + '&key=' + encodeURIComponent(CFG.GMAPS_KEY),
@@ -833,7 +833,8 @@ const GMAPS = {
 const capaBase = (opc = {}) => {
   const v = GT.variante(), s = GT.sesion(v);
   if (s) {
-    const capa = L.tileLayer(GT.url(s), Object.assign({}, opc, { maxZoom: 19, attribution: GT.copia }));
+    const capa = L.tileLayer(GT.url(s), Object.assign({}, opc, { maxZoom: 19, attribution: GT.copia },
+      TES.grande(v) ? { tileSize: 512, zoomOffset: -1 } : {}));
     capa.deGoogle = true;
     let logo = null;
     capa.on('add', e => {
@@ -1777,17 +1778,31 @@ function crearAPI(url, key) {
        Llegan por tres caminos, el primero que llegue gana:
          1. broadcast 'ruta-nuevas' que manda el pasajero al publicar
          2. INSERT de postgres_changes (se trae solo esa fila)
-         3. consulta completa cada 6 s, que además limpia las ya tomadas */
+         3. consulta ligera (qué solicitudes hay) cada 12 s con el aviso en
+            vivo funcionando, o cada 6 s sin él: limpia las ya tomadas y
+            trae completas solo las nuevas o las que cambiaron */
     cercanas(cb) {
-      let lista = [], vivo = true, tPronto = null;
+      let lista = [], vivo = true, tPronto = null, enVivo = false;
+      const llegada = {};
       const sirve = s => s.estado === 'buscando' && !busquedaVencida(s) && puedoLlevar(s) &&
         (s.tipo === 'paquete' || esDespachador() || haversine(S.pos, { lat: +s.origen_lat, lng: +s.origen_lng }) <= RADIO_VIAJES_KM);
       const emitir = () => { if (vivo) cb(lista.filter(sirve)); };
       const cargar = async () => {
-        const { data, error } = await sb.from('solicitudes_detalle').select('*')
+        const { data, error } = await sb.from('solicitudes_detalle').select('id,liberada,precio_ofrecido')
           .eq('estado', 'buscando').order('creado_en', { ascending: false }).limit(80);
         if (error || !vivo) return;
-        lista = data || [];
+        const hay = data || [], tengo = new Map(lista.map(s => [s.id, s]));
+        const igual = (a, b) => a && !!a.liberada === !!b.liberada && +a.precio_ofrecido === +b.precio_ofrecido;
+        const faltan = hay.filter(x => !igual(tengo.get(x.id), x)).map(x => x.id);
+        if (faltan.length) {
+          const r = await sb.from('solicitudes_detalle').select('*').in('id', faltan);
+          if (r.error || !vivo) return;
+          (r.data || []).forEach(s => { if (s.estado === 'buscando') tengo.set(s.id, s); else tengo.delete(s.id); });
+        }
+        /* lo que llegó en vivo mientras se consultaba no se pierde */
+        const ids = new Set(hay.map(x => x.id));
+        const recien = lista.filter(s => !ids.has(s.id) && Date.now() - (llegada[s.id] || 0) < 5000);
+        lista = [...recien, ...hay.map(x => tengo.get(x.id)).filter(Boolean)];
         emitir();
       };
       const pronto = () => { clearTimeout(tPronto); tPronto = setTimeout(cargar, 250); };
@@ -1795,6 +1810,7 @@ function crearAPI(url, key) {
         if (!id || lista.some(s => s.id === id)) return;
         const { data } = await sb.from('solicitudes_detalle').select('*').eq('id', id).maybeSingle();
         if (!vivo || !data || data.estado !== 'buscando' || lista.some(s => s.id === id)) return;
+        llegada[id] = Date.now();
         lista = [data, ...lista];
         emitir();
       };
@@ -1809,11 +1825,12 @@ function crearAPI(url, key) {
             if (lista.length !== antes) emitir();
           } else pronto();
         })
-        .subscribe();
+        .subscribe(st => { enVivo = st === 'SUBSCRIBED'; if (enVivo) cargar(); });
       const chB = sb.channel('ruta-nuevas')
         .on('broadcast', { event: 'nueva' }, m => traerUna(m && m.payload && m.payload.id))
         .subscribe();
-      const t = setInterval(cargar, 6000);
+      let vuelta = 0;
+      const t = setInterval(() => { if (++vuelta % 2 === 0 || !enVivo) cargar(); }, 6000);
       return () => { vivo = false; clearInterval(t); clearTimeout(tPronto); sb.removeChannel(ch); sb.removeChannel(chB); };
     },
     async liberarSolicitud(id) {
@@ -3671,7 +3688,7 @@ function pintarSelector(sh) {
       const r = await buscarDirecciones(q);
       if (mio !== ultima) return;
       pintarRes(r);
-    }, 320);
+    }, q.length < 5 ? 750 : 550);      // espera la pausa: cada consulta a Google se cobra
   };
   $('#sel-borrar').onclick = () => {
     clearTimeout(t); ++ultima; S.buscado = '';
@@ -6667,7 +6684,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.6.8', build: 18 };
+const VERSION_APP = { nombre: '1.6.9', build: 19 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */

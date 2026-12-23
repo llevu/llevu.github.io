@@ -35,7 +35,7 @@
   base-uri 'self';
   object-src 'none';
   form-action 'self';
-  script-src 'self' 'sha256-H8i/qCJiZLFfkBnkDz1Tmj3CThVw1QwqkBhyZHsjFQk=' https://telegram.org/js/ https://maps.googleapis.com https://maps.gstatic.com https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/;
+  script-src 'self' 'sha256-yqdZqxChti5VveXM4aRFDH9zkVhMZZYB457Qm+PvvcI=' https://telegram.org/js/ https://maps.googleapis.com https://maps.gstatic.com https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/;
   style-src 'self' 'unsafe-inline';
   font-src 'self' data:;
   img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.cartocdn.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.supabase.co;
@@ -171,7 +171,11 @@ window.LLEVU_GMAPS_KEY = 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4';
         { featureType: 'transit', stylers: [{ visibility: 'off' }] }
       ]
     },
-    clave: function (v) { return 'ruta:gt:' + v + (DPR2 ? '@2x' : '@1x'); },
+    /* Mapa del conductor (1.6.9): teselas grandes. Google cobra por imagen,
+       no por tamaño: una de estas cubre lo que cuatro de las normales, igual
+       de nítida, con letras más grandes y menos calles chicas rotuladas. */
+    grande: function (v) { return v.indexOf('conductor') === 0; },
+    clave: function (v) { return 'ruta:gt:' + v + (T.grande(v) ? '@g' : '@') + (DPR2 ? '2x' : '1x'); },
     /* Si Google dejó de entregar teselas (tope diario, API apagada), unas
        horas se usa el plan B sin volver a intentar en cada apertura */
     apagadas: function () { return +(ls('ruta:gt:off') || 0) > Date.now(); },
@@ -188,7 +192,8 @@ window.LLEVU_GMAPS_KEY = 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4';
       if (x) return Promise.resolve(x);
       if (T.pedidas[v]) return T.pedidas[v];
       var c = { mapType: 'roadmap', language: 'es-419', region: 'EC' };
-      if (DPR2) { c.scale = 'scaleFactor2x'; c.highDpi = true; }
+      if (T.grande(v)) { c.scale = DPR2 ? 'scaleFactor4x' : 'scaleFactor2x'; c.highDpi = true; }
+      else if (DPR2) { c.scale = 'scaleFactor2x'; c.highDpi = true; }
       if (T.estilos[v] && T.estilos[v].length) c.styles = T.estilos[v];
       return (T.pedidas[v] = fetch('https://tile.googleapis.com/v1/createSession?key=' + encodeURIComponent(window.LLEVU_GMAPS_KEY), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c)
@@ -209,8 +214,10 @@ window.LLEVU_GMAPS_KEY = 'AIzaSyAW4PdG4MvXH4NapW59XuetA8t-AYCr2l4';
       } catch (e) {}
     }
   };
+  T.estilos['conductor-oscuro'] = T.estilos.oscuro.concat({ featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] });
+  T.variante = function (oscuro, conductor) { return conductor ? (oscuro ? 'conductor-oscuro' : 'conductor') : (oscuro ? 'oscuro' : 'pasajero'); };
   if (window.LLEVU_GMAPS_KEY && (pc || tg) && !T.apagadas())
-    T.pedir(oscuro ? 'oscuro' : (pc && pc.rol === 'conductor' ? 'conductor' : 'pasajero')).catch(function () {});
+    T.pedir(T.variante(oscuro, !!pc && pc.rol === 'conductor')).catch(function () {});
 
   /* 7. La librería completa de Google Maps queda solo de plan B, por si las
         teselas fallan: la pide GMAPS.cargar(), no este arranque. */
@@ -1197,6 +1204,6 @@ html[data-tema="oscuro"] .candado{background:#2A2214;border-color:#5A4521}
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app/llevu.476522a800.js"></script>
+<script src="app/llevu.18c5917940.js"></script>
 </body>
 </html>
