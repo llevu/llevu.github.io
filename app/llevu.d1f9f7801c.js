@@ -918,7 +918,7 @@ async function rutaReal(a, b) {
    Cada consulta con tráfico se cobra (5.000 gratis al mes en la cuenta de
    Google, después ~1 centavo), así que se guarda 5 minutos y los demás
    dibujos de rutas siguen con OSRM. Si Google falla, se sigue con OSRM. */
-const RUTA_G = { url: 'https://routes.googleapis.com/directions/v2:computeRoutes', pausa: 0, vida: 5 * 60e3 };
+const RUTA_G = { url: 'https://routes.googleapis.com/directions/v2:computeRoutes', pausa: 0, vida: 10 * 60e3 };
 function decodificarPolilinea(t) {
   const pts = [];
   let i = 0, lat = 0, lng = 0;
@@ -1538,7 +1538,7 @@ const EN_ECUADOR = (lat, lng) =>
    que no sabe de intersecciones.
    Todas las letras de una misma búsqueda y la ubicación elegida van con la
    misma sesión (token): así Google las cobra como una sola. */
-const LUGARES_G = { sesion: null, pausa: 0, cache: new Map() };
+const LUGARES_G = { sesion: null, pausa: 0, cache: new Map(), puntos: new Map() };
 const nuevoToken = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
   : 'llevu-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 async function pedirJson(url, opc = {}, ms = 6000) {
@@ -1586,13 +1586,18 @@ async function sugerirGoogle(q, cerca) {
 }
 /* Ubicación del lugar elegido; cierra la sesión de búsqueda */
 async function ubicarSugerencia(x) {
+  if (LUGARES_G.puntos.has(x.place_id)) return LUGARES_G.puntos.get(x.place_id);
   const t = LUGARES_G.sesion; LUGARES_G.sesion = null;
   try {
     const j = await pedirJson('https://places.googleapis.com/v1/places/' + encodeURIComponent(x.place_id)
       + (t ? '?sessionToken=' + encodeURIComponent(t) : ''),
       { headers: { 'X-Goog-Api-Key': CFG.GMAPS_KEY, 'X-Goog-FieldMask': 'location' } });
     const l = j && j.location;
-    if (l && EN_ECUADOR(l.latitude, l.longitude)) return { lat: l.latitude, lng: l.longitude };
+    if (l && EN_ECUADOR(l.latitude, l.longitude)) {
+      const p = { lat: l.latitude, lng: l.longitude };
+      LUGARES_G.puntos.set(x.place_id, p);
+      return p;
+    }
   } catch (e) { fallaGoogle(e); }
   return null;
 }
@@ -1604,6 +1609,20 @@ async function geocodificarGoogle(q) {
     return { nombre: partes[0].replace(/ & /g, ' y '), texto: partes.slice(1).join(', '), amplio: amplitud(x.types),
       lat: x.geometry.location.lat, lng: x.geometry.location.lng };
   });
+}
+/* Lo que se puede contestar sin preguntarle a Google: los lugares propios
+   (guardados y destinos recientes) y, si la persona sigue escribiendo lo
+   mismo, los resultados que ya llegaron y aún coinciden. */
+const palabras = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9ñ]+/).filter(Boolean);
+function coincide(q, texto) {
+  const buscadas = palabras(q), hay = palabras(texto);
+  return buscadas.length > 0 && buscadas.every(b => hay.some(h => h.startsWith(b)));
+}
+function lugaresPropios(q) {
+  const cerca = (S.pos && EN_ECUADOR(S.pos.lat, S.pos.lng)) ? S.pos : QUITO;
+  return sugerencias().filter(l => coincide(q, l.etiqueta + ' ' + (l.direccion || ''))).slice(0, 3)
+    .map(l => ({ nombre: l.etiqueta, texto: l.direccion && l.direccion !== l.etiqueta ? l.direccion : 'Uno de tus lugares',
+      lat: +l.lat, lng: +l.lng, km: +haversine(cerca, l).toFixed(1), propio: true }));
 }
 async function buscarDirecciones(q) {
   if (!q || q.trim().length < 2) return [];
@@ -1630,7 +1649,8 @@ async function buscarDirecciones(q) {
     try {
       const l = await sugerirGoogle(query, cerca);
       if (l.length) return recordar(l);
-      const g = ordenar(await geocodificarGoogle(query));
+      /* a medio escribir no vale la pena la segunda consulta */
+      const g = query.length < 8 ? [] : ordenar(await geocodificarGoogle(query));
       if (g.length) return recordar(g);
     } catch (e) { fallaGoogle(e); }
   }
@@ -3461,17 +3481,13 @@ async function sincronizarMapa() {
     const foco = focoPedido() || S.destino || S.origen;
     if (foco) mapa.enfocar(foco, 16, true);
     if (!completo) return;
-    /* La distancia real se calcula de fondo (queda en caché) para que el
-       precio del siguiente paso ya salga con ella. */
-    const r = await rutaMulti(pts, { trafico: true });
-    if (!vigente() || !r || !r.km) return;
-    S.km = r.km; S.dur = r.min;
-    mapa.etiquetarViaje(S.origen, S.destino, null, { km: r.km, min: r.min });
+    /* La ruta de Google (se cobra cada una) se pide una sola vez, al tocar
+       Continuar: aquí la gente todavía cambia los puntos. */
     return;
   }
   mapa.etiquetarViaje(S.origen, S.destino, null, { km: S.km, min: S.dur });
-  /* La ruta casi siempre ya está calculada desde el formulario: se encuadra
-     una vez, con ella. Solo si tarda se muestran antes los puntos. */
+  /* La ruta ya se calculó al tocar Continuar: se encuadra una vez, con ella.
+     Solo si tarda (pedido retomado) se muestran antes los puntos. */
   const tPts = setTimeout(() => { if (vigente()) mapa.encuadrar(pts); }, 700);
   const r = await mapa.rutaVarias(pts, { trafico: true });
   clearTimeout(tPts);
@@ -3747,7 +3763,7 @@ function pintarSelector(sh) {
     /* Las sugerencias de Google llegan sin ubicación (se pide solo la que
        se elige, es lo que las hace rápidas y baratas): no hay qué numerar
        en el mapa. */
-    if (lista.some(x => x.lat == null)) { mapa.limpiarSugerencias(); return; }
+    if (lista.some(x => x.lat == null || x.propio)) { mapa.limpiarSugerencias(); return; }
     mapa.marcarSugerencias(lista, elegir);
     if (lista.length > 1) {
       mapa.m.fitBounds(lista.slice(0, 4).map(x => [x.lat, x.lng]),
@@ -3759,6 +3775,7 @@ function pintarSelector(sh) {
 
   let t, ultima = 0;
   const caja_q = $('#sel-q');
+  let previo = null;                    // última respuesta: { q, lista }
   caja_q.oninput = e => {
     clearTimeout(t);
     const q = e.target.value.trim();
@@ -3766,12 +3783,24 @@ function pintarSelector(sh) {
     $('#sel-borrar').classList.toggle('hidden', !q);
     const mio = ++ultima;
     if (q.length < 3) { pintarRes(null); return; }
-    pintarRes(null, true);
+    /* Primero lo que ya se sabe; a Google se le pregunta cuando la persona
+       hace una pausa (cada consulta se cobra), y más tarde si lo que busca
+       probablemente ya está en la lista. */
+    const propios = lugaresPropios(q);
+    const ya = LUGARES_G.cache.get(q.replace(/\s+/g, ' ').toLowerCase());
+    const juntar = l => [...propios, ...(l || []).filter(x => !propios.some(p =>
+      palabras(p.nombre).join(' ') === palabras(x.nombre).join(' ')))].slice(0, 7);
+    if (ya) { previo = { q, lista: ya }; pintarRes(juntar(ya)); return; }
+    const siguen = previo && q.toLowerCase().startsWith(previo.q.toLowerCase())
+      ? previo.lista.filter(x => coincide(q, x.nombre + ' ' + x.texto)) : [];
+    const listos = juntar(siguen);
+    if (listos.length) pintarRes(listos); else pintarRes(null, true);
     t = setTimeout(async () => {
       const r = await buscarDirecciones(q);
       if (mio !== ultima) return;
-      pintarRes(r);
-    }, q.length < 5 ? 750 : 550);      // espera la pausa: cada consulta a Google se cobra
+      previo = { q, lista: r };
+      pintarRes(juntar(r));
+    }, listos.length ? 2500 : / $/.test(e.target.value) ? 1300 : q.length < 5 ? 1000 : 700);   // espacio al final: sigue otra palabra
   };
   $('#sel-borrar').onclick = () => {
     clearTimeout(t); ++ultima; S.buscado = '';
@@ -4523,8 +4552,8 @@ function pasoForm(sh) {
     recalcular();
   };
   $('#p-seguir').onclick = async () => {
-    /* La tarifa sale de la ruta de Google con tráfico: casi siempre ya
-       llegó (se pide al poner los puntos); si no, se espera un momento. */
+    /* La tarifa sale de la ruta de Google con tráfico. Se pide aquí y queda
+       en caché: el mapa y los pasos siguientes usan la misma. */
     const b = $('#p-seguir');
     if (b) { b.disabled = true; b.textContent = 'Calculando ruta...'; }
     const r = await rutaMulti(puntosPedido(), { trafico: true });
@@ -6767,7 +6796,7 @@ $$('#nav button').forEach(b => b.onclick = () => setVista(b.dataset.vista));
    ruta_app/pubspec.yaml en cada APK nuevo: la app compara este build con
    el de la tabla app_version (lo pone el admin) para saber si hay una
    versión más nueva que instalar. */
-const VERSION_APP = { nombre: '1.7.0', build: 20 };
+const VERSION_APP = { nombre: '1.7.1', build: 21 };
 
 /* Una sola ventana centrada con cola: si hay una actualización y dos
    anuncios se muestran uno tras otro, nunca encimados. */
